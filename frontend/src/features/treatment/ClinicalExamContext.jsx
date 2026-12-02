@@ -1622,7 +1622,7 @@ export function ClinicalExamProvider({ children }) {
       ? new Date().getFullYear() - new Date(patient.dateOfBirth).getFullYear()
       : '';
     setIsAiAnalyzing(true);
-    toast.loading('AI đang tiền xử lý, phân loại và đọc phim (mô hình lớn + soi chi tiết từng vùng)... có thể mất 1-2 phút', { id: 'ai-scan' });
+    toast.loading('AI đang tiền xử lý và đọc phim X-quang (Single-Pass Vision)...', { id: 'ai-scan' });
     try {
       const result = await analyzeXrayImage(file, {
         medicalRecordId: medicalRecord?.id,
@@ -1636,11 +1636,21 @@ export function ClinicalExamProvider({ children }) {
       setAiOverlayEnabled(true);
       if (result?.isDentalRadiograph === false) {
         toast.error('Ảnh tải lên không phải phim X-quang nha khoa hợp lệ.', { id: 'ai-scan' });
+      } else if (result?.fallbackUsed) {
+        toast('Gemini Vision tạm không phản hồi — đã chuyển sang chế độ định vị dự phòng CV.', {
+          id: 'ai-scan',
+          icon: '⚠️',
+          duration: 5000,
+        });
       } else {
         const n = result?.findings?.length || 0;
-        toast.success(n > 0 ? `AI phát hiện ${n} dấu hiệu cần đối soát trên phim.` : 'AI không ghi nhận tổn thương rõ ràng trên phim.', {
-          id: 'ai-scan',
-        });
+        const sec = result?.pipeline?.durationMs ? ` (${(result.pipeline.durationMs / 1000).toFixed(1)}s)` : '';
+        toast.success(
+          n > 0
+            ? `AI phát hiện ${n} dấu hiệu cần đối soát trên phim${sec}.`
+            : `AI không ghi nhận tổn thương rõ ràng trên phim${sec}.`,
+          { id: 'ai-scan' }
+        );
       }
       if (result?.storageWarning) toast(result.storageWarning, { icon: '⚠️' });
       return result;

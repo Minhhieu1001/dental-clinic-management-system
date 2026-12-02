@@ -61,7 +61,7 @@ INSERT INTO rooms (id, room_name, floor_name, branch_id, create_at) VALUES
     ('f3000000-0000-4000-8000-000000000001', 'Phòng Khám Tổng Quát 101', 'Tầng 1', 'branch-bd-01', NOW()),
     ('f3000000-0000-4000-8000-000000000002', 'Phòng Chỉnh Nha & Nha Khoa Trẻ Em 201', 'Tầng 2', 'branch-bd-01', NOW()),
     ('f3000000-0000-4000-8000-000000000003', 'Phòng Phục Hình & Implant 301', 'Tầng 3', 'branch-bd-01', NOW())
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- ============================================================================
 -- 4. BẢNG PRIMARY_DIAGNOSIS (30 Chẩn đoán chính theo chuẩn ICD-10 Nha khoa)
@@ -97,7 +97,7 @@ INSERT INTO primary_diagnosis (id, primary_diagnosis_name, status) VALUES
     ('d1000000-0000-4000-8000-000000000028', 'K07.6 - Rối loạn thái dương hàm (Đau khớp thái dương hàm)', TRUE),
     ('d1000000-0000-4000-8000-000000000029', 'K08.1 - Mất răng bán phần hoặc toàn bộ do tai nạn, nhổ răng hoặc bệnh nha chu', TRUE),
     ('d1000000-0000-4000-8000-000000000030', 'S02.5 - Gãy, nứt mẻ thân răng hoặc chân răng do chấn thương', TRUE)
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- ============================================================================
 -- 5. BẢNG TOOTH_STATUS (10 Bệnh lý hiện tại của răng để đánh dấu & lên phác đồ)
@@ -186,7 +186,7 @@ INSERT INTO medicines (
     ('01a11111-1111-4111-8111-111111111148', 'MED-BIOFLORA', 'Men vi sinh Bioflora 200mg', 'Gói', 'Biocodex (Pháp)', 220, 6000.00, DATE '2025-07-01', DATE '2028-07-01', 'Cân bằng hệ vi sinh đường ruột khi dùng kháng sinh nha khoa phổ rộng.', 'Pha 1 gói với nước nguội uống cách liều kháng sinh 2 giờ', 'ACTIVE', NOW(), NOW()),
     ('01a11111-1111-4111-8111-111111111149', 'MED-VITC-500', 'Vitamin C 500mg Rutin', 'Viên nén', 'Mekophar', 400, 1500.00, DATE '2025-06-10', DATE '2028-06-10', 'Tăng sức bền thành mạch, giảm chảy máu nướu và thúc đẩy tổng hợp collagen lành thương.', 'Uống 1 viên sau bữa ăn sáng hoặc trưa', 'ACTIVE', NOW(), NOW()),
     ('01a11111-1111-4111-8111-111111111150', 'MED-GC-TOOTH', 'Kem tái khoáng men răng GC Tooth Mousse', 'Tuýp', 'GC Corporation (Nhật Bản)', 90, 35000.00, DATE '2025-07-10', DATE '2028-07-10', 'Bổ sung Canxi và Phosphate sinh học giảm ê buốt sau tẩy trắng răng và tháo mắc cài.', 'Thoa lớp mỏng lên mặt răng để 3 phút sau khi đánh răng buổi tối', 'ACTIVE', NOW(), NOW())
-ON CONFLICT (code) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- ============================================================================
 -- 7. BẢNG PROMOTIONS (30 Chương trình khuyến mãi: 15 EVENT + 15 VOUCHER)
@@ -233,7 +233,7 @@ INSERT INTO promotions (
     ('ee000000-0000-4000-8000-000000000028', 'Voucher Khám Chẩn Đoán Phim 3D - Giảm 7.000đ', 'XRAY07KD', 'Khám & Điều trị', 'Giảm 7.000đ khi chụp phim X-quang toàn cảnh Panorama hoặc phim cắt lớp CBCT 3D.', 'https://images.unsplash.com/photo-1468495244123-6c6c332eeece?auto=format&fit=crop&w=800&q=80', 'VOUCHER', NULL, 7000.00, NULL, 20000.00, NOW() - INTERVAL '3 days', NOW() + INTERVAL '60 days', 120, 6, TRUE, 'ACTIVE', NOW(), NOW()),
     ('ee000000-0000-4000-8000-000000000029', 'Voucher Tri Ân Tái Khám - Giảm 10.000đ', 'CARE10KE', 'Chăm sóc thân thiết', 'Dành tặng bệnh nhân thân thiết quay lại tái khám và điều trị định kỳ tại Crown Dental.', 'https://images.unsplash.com/photo-1519494026892-80bbd2d6fd0d?auto=format&fit=crop&w=800&q=80', 'VOUCHER', NULL, 10000.00, NULL, 25000.00, NOW() - INTERVAL '5 days', NOW() + INTERVAL '90 days', 180, 14, TRUE, 'ACTIVE', NOW(), NOW()),
     ('ee000000-0000-4000-8000-000000000030', 'Voucher Ưu Đãi Cuối Tuần - Giảm 30.000đ đơn lớn', 'WEEK30KF', 'Sự kiện cuối tuần', 'Giảm ngay 30.000đ cho hóa đơn điều trị chuyên sâu từ 70.000đ trở lên vào dịp cuối tuần.', 'https://images.unsplash.com/photo-1629909613654-28e377c37b09?auto=format&fit=crop&w=800&q=80', 'VOUCHER', NULL, 30000.00, NULL, 70000.00, NOW() - INTERVAL '2 days', NOW() + INTERVAL '90 days', 50, 0, TRUE, 'ACTIVE', NOW(), NOW())
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- ============================================================================
 -- 8. BẢNG SERVICES (50 Dịch vụ nha khoa - mức giá 10.000đ đến 95.000đ phục vụ thanh toán thật)
@@ -304,7 +304,7 @@ INSERT INTO services (
     ('51000000-0000-4000-8000-000000000048', 'SVC-048', 'Chụp thép tiền chế bảo vệ răng hàm sữa (SSC)', 'Mão thép y tế bảo vệ thân răng sữa sau điều trị tủy giúp bé ăn nhai bình thường.', 32000.00, 17000.00, 30, '1 buổi', 'NHA_KHOA_TRE_EM', 'Phục hồi răng sữa', '/răng', '12 tháng', 'https://images.unsplash.com/photo-1513415277900-a62401e5084d?auto=format&fit=crop&w=600&q=80', 48, FALSE, TRUE, NULL),
     ('51000000-0000-4000-8000-000000000049', 'SVC-049', 'Khí cụ giữ khoảng cố định sau mất răng sữa sớm', 'Ngăn các răng kế cận nghiêng đổ làm mất chỗ mọc của mầm răng vĩnh viễn bên dưới.', 36000.00, 19000.00, 30, '2 buổi', 'NHA_KHOA_TRE_EM', 'Chỉnh nha dự phòng trẻ em', '/khí cụ', '12 tháng', 'https://images.unsplash.com/photo-1513415277900-a62401e5084d?auto=format&fit=crop&w=600&q=80', 49, FALSE, TRUE, NULL),
     ('51000000-0000-4000-8000-000000000050', 'SVC-050', 'Hàm Trainer silicon tiền chỉnh nha cho trẻ 6-12 tuổi', 'Khí cụ hướng dẫn cơ chức năng loại bỏ thói quen mút tay, đẩy lưỡi và thở miệng.', 45000.00, 25000.00, 30, '1 buổi', 'NHA_KHOA_TRE_EM', 'Chỉnh nha dự phòng trẻ em', '/hàm', '12 tháng', 'https://images.unsplash.com/photo-1513415277900-a62401e5084d?auto=format&fit=crop&w=600&q=80', 50, TRUE, TRUE, NULL)
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- ============================================================================
 -- 9. BẢNG USERS (15 Tài khoản: 1 Admin + 3 Nhân viên + 10 Bác sĩ + CHỈ 1 Bệnh nhân)
@@ -337,7 +337,7 @@ INSERT INTO users (
 
     -- CHỈ 1 Tài khoản Bệnh nhân (khớp mã PA-839092 và SĐT 0343632524 với Bệnh nhân số 1)
     ('55555555-5555-5555-5555-555555555555', 'Nguyễn Tâm Thành', 'PA-839092', 'tamthanh@patient.clinic.vn', '$2a$10$EGvcf2dZ1EA0Egj28geKruQphZIcvHEuAg/imSQc/ek1.DCOXRXge', '0343632524', 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=300&q=80', 'PATIENT', 'ACTIVE', NOW(), NOW())
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- ============================================================================
 -- 10. BẢNG EMPLOYEES (3 Nhân viên ứng với 3 Chi nhánh)
@@ -348,7 +348,7 @@ INSERT INTO employees (
     ('b1000000-0000-4000-8000-000000000001', '41000000-0000-4000-8000-000000000001', 'Nguyễn Phương Thảo', 'RECEPTIONIST', 10500000.00, NOW() - INTERVAL '2 years', TRUE, 'Nữ', DATE '1996-03-15', '120 Bạch Mai, Quận Hai Bà Trưng, Hà Nội', 'branch-hn-01'),
     ('b1000000-0000-4000-8000-000000000002', '41000000-0000-4000-8000-000000000002', 'Trần Quốc Minh', 'RECEPTIONIST', 11000000.00, NOW() - INTERVAL '18 months', TRUE, 'Nam', DATE '1995-08-22', '45 Lê Văn Sỹ, Quận 3, TP. Hồ Chí Minh', 'branch-hcm-01'),
     ('b1000000-0000-4000-8000-000000000003', '41000000-0000-4000-8000-000000000003', 'Lê Ngọc Lan', 'RECEPTIONIST', 10000000.00, NOW() - INTERVAL '1 year', TRUE, 'Nữ', DATE '1998-11-09', '88 Phú Lợi, TP. Thủ Dầu Một, Bình Dương', 'branch-bd-01')
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- ============================================================================
 -- 11. BẢNG DENTISTS (10 Bác sĩ ứng với từng Chi nhánh: 4 CN1, 3 CN2, 3 CN3)
@@ -372,7 +372,7 @@ INSERT INTO dentists (
     ('a1000000-0000-4000-8000-000000000008', '21000000-0000-4000-8000-000000000008', 'BS. CKI Bùi Thanh Trúc', 'Nữ', DATE '1987-06-08', 'TP. Thủ Dầu Một, Bình Dương', 'Bác sĩ Chuyên khoa I - Đại học Y Dược TP.HCM', 'Chuyên gia Chỉnh nha mắc cài & Nha khoa trẻ em không đau', 13, 'CCHN-BD-003041', 'branch-bd-01'),
     ('a1000000-0000-4000-8000-000000000009', '21000000-0000-4000-8000-000000000009', 'BS. Ngô Tuấn Kiệt', 'Nam', DATE '1989-12-19', 'TP. Thuận An, Bình Dương', 'Bác sĩ Răng Hàm Mặt - Đại học Y Dược Cần Thơ', 'Chuyên sâu Cấy ghép Implant Hàn Quốc - Châu Âu & Tiểu phẫu miệng', 11, 'CCHN-BD-003112', 'branch-bd-01'),
     ('a1000000-0000-4000-8000-000000000010', '21000000-0000-4000-8000-000000000010', 'BS. Đỗ Khánh Linh', 'Nữ', DATE '1993-03-27', 'TP. Dĩ An, Bình Dương', 'Bác sĩ Răng Hàm Mặt - Đại học Quốc gia TP.HCM', 'Chuyên sâu Răng toàn sứ thẩm mỹ, Tẩy trắng Laser & Nội nha', 7, 'CCHN-BD-003276', 'branch-bd-01')
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- ============================================================================
 -- 11B. BẢNG CERTIFICATES (20 Chứng chỉ cho 10 Bác sĩ: mỗi bác sĩ có đủ 2 chứng chỉ
@@ -423,7 +423,7 @@ INSERT INTO certificates (
     -- 10. BS. Đỗ Khánh Linh (CN3 - Bình Dương)
     ('81000000-0000-4000-8000-000000000019', 'a1000000-0000-4000-8000-000000000010', 'Chứng chỉ hành nghề Khám bệnh', 'CCHN-BD-003276', 'PRACTICE_LICENSE', 'Sở Y tế Tỉnh Bình Dương', TIMESTAMP '2019-06-11 00:00:00', NULL, TRUE, 'Đỗ Khánh Linh', 'Bác sĩ Răng Hàm Mặt', 'Khám bệnh, chữa bệnh chuyên khoa Răng hàm mặt', '074193032760', 'https://images.unsplash.com/photo-1589330694653-ded6df03f754?auto=format&fit=crop&w=800&q=80', NOW(), NOW()),
     ('81000000-0000-4000-8000-000000000020', 'a1000000-0000-4000-8000-000000000010', 'Chứng chỉ Chuyên môn Nội nha Vi phẫu & Phục hình Thẩm mỹ', 'CCCM-GEN-202110', 'GENERAL_DENTISTRY', 'Bệnh viện Răng Hàm Mặt Trung ương TP.HCM', TIMESTAMP '2021-08-25 00:00:00', TIMESTAMP '2031-08-25 00:00:00', FALSE, 'Đỗ Khánh Linh', 'Bác sĩ Răng Hàm Mặt', 'Nội nha vi phẫu trâm máy và phục hình răng toàn sứ thẩm mỹ', '074193032760', 'https://images.unsplash.com/photo-1589330694653-ded6df03f754?auto=format&fit=crop&w=800&q=80', NOW(), NOW())
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- ============================================================================
 -- 12. BẢNG PATIENTS (3 Bệnh nhân mẫu - đầy đủ thuộc tính)
@@ -512,7 +512,7 @@ INSERT INTO patients (
         NOW(),
         0
     )
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- ============================================================================
 -- 13. BẢNG MEDICAL_RECORDS (3 Hồ sơ bệnh án khớp tương ứng với 3 Bệnh nhân mẫu)
@@ -550,7 +550,7 @@ INSERT INTO medical_records (
         'Hồ sơ bệnh án điện tử của bệnh nhân Trần Minh Long (PA-100003): Khám kiểm tra khớp cắn, chăm sóc nha chu chuyên sâu và tư vấn phục hình răng.',
         NOW()
     )
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- ============================================================================
 -- 14. RÀNG BUỘC QUAN TRỌNG: ĐẶT DƯỚI CÙNG SAU TOÀN BỘ DỮ LIỆU SEED
@@ -618,6 +618,23 @@ CREATE UNIQUE INDEX IF NOT EXISTS uk_services_code
 
 CREATE UNIQUE INDEX IF NOT EXISTS uk_tooth_status_code
     ON tooth_status (tooth_code);
+
+-- Dọn dẹp mã bệnh nhân trùng lặp (nếu có trong CSDL cũ) trước khi đánh Unique Index patient_code
+UPDATE patients
+SET patient_code = 'PA-' || UPPER(SUBSTRING(REPLACE(id::text, '-', ''), 1, 8))
+WHERE id IN (
+    SELECT id FROM (
+        SELECT id, ROW_NUMBER() OVER (
+            PARTITION BY patient_code
+            ORDER BY
+                CASE WHEN id = 'c1111111-1111-1111-1111-111111111111'::uuid THEN 0 ELSE 1 END,
+                created_at DESC NULLS LAST,
+                id
+        ) AS rn
+        FROM patients
+        WHERE patient_code IS NOT NULL
+    ) t WHERE t.rn > 1
+);
 
 CREATE UNIQUE INDEX IF NOT EXISTS uk_patients_patient_code
     ON patients (patient_code);

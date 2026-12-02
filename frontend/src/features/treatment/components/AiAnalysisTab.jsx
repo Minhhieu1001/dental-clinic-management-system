@@ -422,7 +422,7 @@ export default function AiAnalysisTab({ standaloneMode = false }) {
                 {/* IMAGE CANVAS VỚI LỚP PHỦ AI ĐỘC QUYỀN (CHỈ HIỆN KHI ĐÃ PHÂN TÍCH XONG) */}
                 <div className="relative flex items-center justify-center my-3 overflow-hidden rounded-xl bg-black/60 border border-slate-800/80 p-2 min-h-[260px]">
                   <div
-                    className="relative rounded bg-slate-900 shadow-lg w-full max-w-[620px] transition-transform duration-200 overflow-hidden"
+                    className="relative inline-block max-w-full rounded bg-slate-900 shadow-lg transition-transform duration-200"
                     style={{
                       transform: `scale(${zoomLevel}) rotate(${rotation}deg)`,
                     }}
@@ -430,7 +430,7 @@ export default function AiAnalysisTab({ standaloneMode = false }) {
                     <img
                       src={displayImage}
                       alt="Phim X-quang răng"
-                      className={`w-full max-h-[300px] sm:max-h-[320px] object-contain mx-auto rounded transition-all duration-150 ${invert ? 'invert brightness-110 contrast-125' : 'contrast-115'
+                      className={`block max-w-full max-h-[300px] sm:max-h-[320px] w-auto h-auto rounded transition-all duration-150 ${invert ? 'invert brightness-110 contrast-125' : 'contrast-115'
                         }`}
                     />
 
@@ -637,7 +637,9 @@ export default function AiAnalysisTab({ standaloneMode = false }) {
                   Kết quả phân tích AI trên X-quang
                 </h3>
                 <p className="text-[11px] text-slate-400 mt-0.5 truncate">
-                  Mô hình học sâu (Deep Learning) phát hiện tổn thương cấu trúc răng
+                  {xrayAnalysis?.model
+                    ? `Mô hình: ${xrayAnalysis.model}${xrayAnalysis?.pipeline?.durationMs ? ` · ${(xrayAnalysis.pipeline.durationMs / 1000).toFixed(1)}s` : ''}`
+                    : 'Mô hình thị giác AI phát hiện tổn thương cấu trúc răng'}
                 </p>
               </div>
 
@@ -729,6 +731,14 @@ export default function AiAnalysisTab({ standaloneMode = false }) {
               /* TRƯỜNG HỢP B: TAB PHỤ 1 - CHI TIẾT TỔN THƯƠNG AI */
               <div className="space-y-3 flex-1 flex flex-col justify-between">
                 <div>
+                  {xrayAnalysis?.fallbackUsed && (
+                    <div className="mb-2.5 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] text-amber-900 space-y-0.5">
+                      <p className="font-extrabold">⚠️ Đang dùng chế độ dự phòng (Computer Vision)</p>
+                      <p className="text-amber-800 leading-snug">
+                        Gemini Vision tạm không phản hồi{xrayAnalysis.fallbackReason ? `: ${xrayAnalysis.fallbackReason}` : ''}. Vui lòng kiểm tra kết nối/API Key và bấm <b>Phân tích lại</b> để AI đọc đầy đủ mọi vấn đề răng.
+                      </p>
+                    </div>
+                  )}
                   {/* Sơ đồ tổn thương AI phát hiện */}
                   <div className="bg-gradient-to-r from-purple-50/70 via-white to-slate-50 p-3.5 rounded-xl border border-purple-200/80 flex items-center justify-between gap-3">
                     <div className="space-y-0.5">
@@ -773,8 +783,14 @@ export default function AiAnalysisTab({ standaloneMode = false }) {
                   <div className="space-y-2 pt-2.5">
                     <p className="font-extrabold text-slate-800 text-[11px] uppercase tracking-wide flex items-center justify-between">
                       <span>CHI TIẾT PHÁT HIỆN:</span>
-                      <span className="text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-full text-[10px] font-bold border border-emerald-200">
-                        Đã xác thực thuật toán
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                          xrayAnalysis?.fallbackUsed
+                            ? 'text-amber-800 bg-amber-50 border-amber-200'
+                            : 'text-emerald-800 bg-emerald-50 border-emerald-200'
+                        }`}
+                      >
+                        {xrayAnalysis?.fallbackUsed ? 'Dự phòng CV (cần đối soát)' : 'Gemini Vision AI'}
                       </span>
                     </p>
 

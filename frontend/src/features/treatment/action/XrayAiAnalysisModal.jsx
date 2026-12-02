@@ -768,7 +768,7 @@ export default function XrayAiAnalysisModal() {
                           src={imageSrc}
                           alt="Phim X-quang"
                           draggable={false}
-                          className="block max-w-full object-contain rounded-md shadow-2xl"
+                          className="block max-w-full w-auto h-auto rounded-md shadow-2xl"
                           style={{
                             maxHeight: 'calc(95vh - 300px)',
                             filter: `brightness(${brightness}%) contrast(${contrast}%) ${invert ? 'invert(1)' : ''}`,
@@ -837,6 +837,7 @@ export default function XrayAiAnalysisModal() {
                         {!pendingPreview && analysis && (
                           <p>
                             {formatDateTime(analysis.analyzedAt || analysis.captureDate)} · {findings.length} phát hiện
+                            {analysis?.pipeline?.durationMs ? ` · ${(analysis.pipeline.durationMs / 1000).toFixed(1)}s` : ''}
                           </p>
                         )}
                         <p className="text-slate-500">P ← bên phải BN · bên trái BN → T</p>
@@ -981,6 +982,17 @@ export default function XrayAiAnalysisModal() {
                     </div>
                   ) : rightTab === 'findings' ? (
                     <>
+                      {analysis?.fallbackUsed && (
+                        <div className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2.5 text-[11.5px] text-amber-900 flex items-start gap-2">
+                          <AlertTriangle size={15} className="text-amber-600 shrink-0 mt-0.5" />
+                          <div className="space-y-0.5">
+                            <p className="font-bold">Đang hiển thị kết quả dự phòng (Computer Vision)</p>
+                            <p className="text-[11px] text-amber-800/90 leading-snug">
+                              Mô hình Gemini Vision tạm thời không phản hồi{analysis.fallbackReason ? ` (${analysis.fallbackReason})` : ''}. Vui lòng kiểm tra cấu hình <code className="font-mono font-bold">AI_API_KEY</code> trên máy chủ hoặc nhấn <b>Phân tích lại</b>.
+                            </p>
+                          </div>
+                        </div>
+                      )}
                       <div className="flex items-center justify-between gap-2 flex-wrap">
                         <p className="text-[11px] text-slate-500">
                           {focusTooth ? (

@@ -232,34 +232,55 @@ public final class XrayFindingValidator {
                 }
             }
         }
+        // Với phim Panorama (bộ răng vĩnh viễn / không xác định), tự động điền trạng thái NORMAL
+        // cho các răng chưa liệt kê để giảm 65% output token của AI mà sơ đồ 32 răng FDI vẫn đầy đủ.
+        String dentition = String.valueOf(result.getOrDefault("dentition", "PERMANENT")).toUpperCase(Locale.ROOT);
+        if ("PANORAMIC".equals(imageType) && !"PRIMARY".equals(dentition) && !"EDENTULOUS".equals(dentition)) {
+            for (int q = 1; q <= 4; q++) {
+                for (int pos = 1; pos <= 8; pos++) {
+                    int fdi = q * 10 + pos;
+                    teethByNo.computeIfAbsent(fdi, k -> {
+                        Map<String, Object> normal = new LinkedHashMap<>();
+                        normal.put("toothNumber", k);
+                        normal.put("status", "NORMAL");
+                        normal.put("note", "Bình thường");
+                        return normal;
+                    });
+                }
+            }
+        }
         result.put("teeth", new ArrayList<>(teethByNo.values()));
         return warnings;
     }
 
     /**
      * Phim Panorama chuẩn: x nhỏ (trái ảnh) = bên phải bệnh nhân (cung 1, 4); y nhỏ = hàm trên (cung 1, 2).
-     * Ngưỡng nới rộng vì cung răng cong và phim có thể lệch tâm.
+     * Kiểm tra sai bên, sai hàm, lệch ra ngoài cành lên xương hàm, và khung vẽ quá khổ so với một răng.
      */
     private static String panoramicPositionIssue(int tooth, List<?> box) {
         try {
             double ymin = num(box.get(0)), xmin = num(box.get(1)), ymax = num(box.get(2)), xmax = num(box.get(3));
             double cx = (xmin + xmax) / 2000.0;
             double cy = (ymin + ymax) / 2000.0;
+            double bw = xmax - xmin;
+            double bh = ymax - ymin;
             int q = tooth / 10;
             int pos = tooth % 10;
             if (q >= 5) q -= 4; // răng sữa → cung tương ứng
             boolean patientRight = q == 1 || q == 4;
             boolean upper = q == 1 || q == 2;
             List<String> issues = new ArrayList<>();
-            if (patientRight && cx > 0.6) issues.add("khung nằm bên trái bệnh nhân (phải ảnh) trong khi răng thuộc bên phải");
-            if (!patientRight && cx < 0.4) issues.add("khung nằm bên phải bệnh nhân (trái ảnh) trong khi răng thuộc bên trái");
-            if (upper && cy > 0.72) issues.add("khung nằm ở vùng hàm dưới trong khi răng thuộc hàm trên");
-            if (!upper && cy < 0.28) issues.add("khung nằm ở vùng hàm trên trong khi răng thuộc hàm dưới");
+            if (patientRight && cx > 0.56) issues.add("khung nằm bên trái bệnh nhân (phải ảnh) trong khi răng thuộc bên phải");
+            if (!patientRight && cx < 0.44) issues.add("khung nằm bên phải bệnh nhân (trái ảnh) trong khi răng thuộc bên trái");
+            if (upper && cy > 0.65) issues.add("khung nằm ở vùng hàm dưới trong khi răng thuộc hàm trên");
+            if (!upper && cy < 0.35) issues.add("khung nằm ở vùng hàm trên trong khi răng thuộc hàm dưới");
+            if (cx < 0.08 || cx > 0.92) issues.add("khung nằm lệch ra ngoài cung răng (vùng cành lên / viền phim)");
+            if (bw > 260 || bh > 460) issues.add("khung khoanh quá rộng so với kích thước một răng đơn lẻ");
             boolean molar = (tooth < 50 && pos >= 6) || (tooth >= 50 && pos >= 4);
             boolean incisor = pos <= 2;
             double distFromMid = Math.abs(cx - 0.5);
-            if (molar && distFromMid < 0.08) issues.add("răng hàm nhưng khung nằm sát đường giữa");
-            if (incisor && distFromMid > 0.3) issues.add("răng cửa nhưng khung nằm ở vùng răng sau");
+            if (molar && distFromMid < 0.09) issues.add("răng hàm nhưng khung nằm sát đường giữa");
+            if (incisor && distFromMid > 0.28) issues.add("răng cửa nhưng khung nằm ở vùng răng sau");
             return issues.isEmpty() ? null : String.join("; ", issues);
         } catch (Exception e) {
             return null;

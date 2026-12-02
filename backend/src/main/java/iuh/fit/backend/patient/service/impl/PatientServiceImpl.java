@@ -280,7 +280,7 @@ public class PatientServiceImpl implements PatientService {
         Branch branch = branchRepository.findById(dto.getBranchId().trim())
                 .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND,
                         "Không tìm thấy chi nhánh: " + dto.getBranchId()));
-        String patientCode = "PA-" + (System.currentTimeMillis() % 1000000);
+        String patientCode = generateUniquePatientCode();
         Patient patient = Patient.builder()
                 .createdBranch(branch)
                 .patientCode(patientCode)
@@ -620,6 +620,14 @@ public class PatientServiceImpl implements PatientService {
                 .surgicalHistory(patient.getSurgicalHistory())
                 .createdAt(patient.getCreatedAt())
                 .build();
+    }
+
+    private String generateUniquePatientCode() {
+        String code;
+        do {
+            code = "PA-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(java.util.Locale.ROOT);
+        } while (patientRepository.existsByPatientCode(code) || userRepository.existsByCodeName(code));
+        return code;
     }
 
     private static String normalize(String value) {
