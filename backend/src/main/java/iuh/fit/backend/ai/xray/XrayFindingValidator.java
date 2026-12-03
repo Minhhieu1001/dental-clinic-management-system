@@ -51,6 +51,14 @@ public final class XrayFindingValidator {
                                                           List<Map<String, Object>> tileFindings) {
         List<Map<String, Object>> merged = new ArrayList<>();
         for (Map<String, Object> f : primary) {
+            Map<String, Object> dup = findMatch(merged, f);
+            if (dup != null) {
+                if (num(f.get("confidence")) > num(dup.get("confidence"))) {
+                    dup.put("confidence", f.get("confidence"));
+                    if (f.get("box_2d") != null) dup.put("box_2d", f.get("box_2d"));
+                }
+                continue;
+            }
             Map<String, Object> copy = new LinkedHashMap<>(f);
             copy.put("detectedBy", new ArrayList<>(List.of("FULL")));
             merged.add(copy);
@@ -240,9 +248,11 @@ public final class XrayFindingValidator {
      * Phim Panorama chuẩn: x nhỏ (trái ảnh) = bên phải bệnh nhân (cung 1, 4); y nhỏ = hàm trên (cung 1, 2).
      * Ngưỡng nới rộng vì cung răng cong và phim có thể lệch tâm.
      */
-    private static String panoramicPositionIssue(int tooth, List<?> box) {
+    public static String panoramicPositionIssue(int tooth, List<?> box) {
         try {
             double ymin = num(box.get(0)), xmin = num(box.get(1)), ymax = num(box.get(2)), xmax = num(box.get(3));
+            double bw = xmax - xmin;
+            double bh = ymax - ymin;
             double cx = (xmin + xmax) / 2000.0;
             double cy = (ymin + ymax) / 2000.0;
             int q = tooth / 10;
@@ -251,15 +261,18 @@ public final class XrayFindingValidator {
             boolean patientRight = q == 1 || q == 4;
             boolean upper = q == 1 || q == 2;
             List<String> issues = new ArrayList<>();
-            if (patientRight && cx > 0.6) issues.add("khung nằm bên trái bệnh nhân (phải ảnh) trong khi răng thuộc bên phải");
-            if (!patientRight && cx < 0.4) issues.add("khung nằm bên phải bệnh nhân (trái ảnh) trong khi răng thuộc bên trái");
+            if (bw > 280 || bh > 460) {
+                issues.add("khung khoanh vùng quá rộng so với 1 răng đơn lẻ");
+            }
+            if (patientRight && cx > 0.56) issues.add("khung nằm bên trái bệnh nhân (phải ảnh) trong khi răng thuộc bên phải");
+            if (!patientRight && cx < 0.44) issues.add("khung nằm bên phải bệnh nhân (trái ảnh) trong khi răng thuộc bên trái");
             if (upper && cy > 0.72) issues.add("khung nằm ở vùng hàm dưới trong khi răng thuộc hàm trên");
-            if (!upper && cy < 0.28) issues.add("khung nằm ở vùng hàm trên trong khi răng thuộc hàm dưới");
+            if (!upper && cy < 0.25) issues.add("khung nằm ở vùng hàm trên trong khi răng thuộc hàm dưới");
             boolean molar = (tooth < 50 && pos >= 6) || (tooth >= 50 && pos >= 4);
             boolean incisor = pos <= 2;
             double distFromMid = Math.abs(cx - 0.5);
-            if (molar && distFromMid < 0.08) issues.add("răng hàm nhưng khung nằm sát đường giữa");
-            if (incisor && distFromMid > 0.3) issues.add("răng cửa nhưng khung nằm ở vùng răng sau");
+            if (molar && distFromMid < 0.12) issues.add("răng hàm nhưng khung nằm sát đường giữa");
+            if (incisor && distFromMid > 0.28) issues.add("răng cửa nhưng khung nằm ở vùng răng sau");
             return issues.isEmpty() ? null : String.join("; ", issues);
         } catch (Exception e) {
             return null;

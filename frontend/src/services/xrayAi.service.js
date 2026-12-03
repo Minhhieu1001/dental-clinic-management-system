@@ -29,12 +29,12 @@ export const saveXrayDoctorReview = async (analysisId, review) => {
   return unwrap(response);
 };
 
-// Lịch sử phim X-quang đã phân tích theo đợt khám (ưu tiên) hoặc hồ sơ bệnh án
+// Lịch sử phim X-quang đã phân tích theo đợt khám (ưu tiên, kèm medicalRecordId để đối chiếu chéo) hoặc hồ sơ bệnh án
 export const getXrayAnalysisHistory = async ({ medicalRecordId, examinationResultId } = {}) => {
   const response = await api.get('/ai/xray/history', {
     params: {
       ...(examinationResultId ? { examinationResultId } : {}),
-      ...(medicalRecordId && !examinationResultId ? { medicalRecordId } : {}),
+      ...(medicalRecordId ? { medicalRecordId } : {}),
     },
   });
   const data = unwrap(response);

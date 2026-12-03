@@ -69,6 +69,20 @@ export default function AiAnalysisTab({ standaloneMode = false }) {
   const [invert, setInvert] = useState(false);
   const [activeTabSub, setActiveTabSub] = useState('detail'); // 'detail' | 'reconcile'
 
+  // Reset ảnh chờ & góc nhìn mỗi khi đổi bệnh nhân hoặc đổi đợt khám để không bao giờ dính ảnh cũ
+  const patientScopeKey = `${patient?.id || patient?.patientCode || ''}|${examinationResultId || ''}`;
+  useEffect(() => {
+    setPendingFile(null);
+    setPendingPreview((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return null;
+    });
+    setZoomLevel(1);
+    setRotation(0);
+    setInvert(false);
+    setActiveTabSub('detail');
+  }, [patientScopeKey]);
+
   // Giải phóng object URL khi unmount
   useEffect(() => {
     return () => {
@@ -83,10 +97,10 @@ export default function AiAnalysisTab({ standaloneMode = false }) {
   const hasImage = Boolean(pendingPreview || xrayAnalysis?.imageUrl);
   const displayImage = pendingPreview || xrayAnalysis?.imageUrl || null;
 
-  // Danh sách phát hiện: CHỈ LẤY KHI ĐÃ CÓ KẾT QUẢ PHÂN TÍCH THỰC TẾ
+  // Danh sách phát hiện: chỉ giữ các răng có số FDI cụ thể đang gặp vấn đề (ẩn vùng nghi ngờ chung không có số răng)
   const findings = useMemo(() => {
     if (pendingFile) return []; // Nếu vừa chọn ảnh mới thì chưa có kết quả
-    return xrayAnalysis?.findings || [];
+    return (xrayAnalysis?.findings || []).filter((f) => Boolean(f?.toothNumber));
   }, [xrayAnalysis, pendingFile]);
 
   // Răng đang được chọn xem chi tiết
@@ -422,7 +436,7 @@ export default function AiAnalysisTab({ standaloneMode = false }) {
                 {/* IMAGE CANVAS VỚI LỚP PHỦ AI ĐỘC QUYỀN (CHỈ HIỆN KHI ĐÃ PHÂN TÍCH XONG) */}
                 <div className="relative flex items-center justify-center my-3 overflow-hidden rounded-xl bg-black/60 border border-slate-800/80 p-2 min-h-[260px]">
                   <div
-                    className="relative rounded bg-slate-900 shadow-lg w-full max-w-[620px] transition-transform duration-200 overflow-hidden"
+                    className="relative inline-block leading-none rounded bg-slate-900 shadow-lg max-w-full transition-transform duration-200"
                     style={{
                       transform: `scale(${zoomLevel}) rotate(${rotation}deg)`,
                     }}
@@ -430,7 +444,7 @@ export default function AiAnalysisTab({ standaloneMode = false }) {
                     <img
                       src={displayImage}
                       alt="Phim X-quang răng"
-                      className={`w-full max-h-[300px] sm:max-h-[320px] object-contain mx-auto rounded transition-all duration-150 ${invert ? 'invert brightness-110 contrast-125' : 'contrast-115'
+                      className={`block max-w-full max-h-[300px] sm:max-h-[320px] w-auto h-auto rounded transition-all duration-150 ${invert ? 'invert brightness-110 contrast-125' : 'contrast-115'
                         }`}
                     />
 
@@ -442,16 +456,18 @@ export default function AiAnalysisTab({ standaloneMode = false }) {
                       </div>
                     )}
 
-                    {/* CÁC HỘP GIỚI HẠN AI (CHỈ VẼ KHI ĐÃ CÓ KẾT QUẢ VÀ BẬT OVERLAY) */}
+                    {/* CÁC HỘP GIỚI HẠN AI (CHỈ VẼ RĂNG CỤ THỂ, BÁM KHÍT 100% BIÊN ẢNH THỰC TẾ) */}
                     {hasAnalyzedData &&
                       aiOverlayEnabled &&
                       findings.map((f) => {
                         const isCurrent = Number(f.toothNumber) === Number(activeToothNumber);
-                        if (!Array.isArray(f.box_2d) || f.box_2d.length !== 4) return null;
+                        if (!f.toothNumber || !Array.isArray(f.box_2d) || f.box_2d.length !== 4) return null;
                         const [ymin, xmin, ymax, xmax] = f.box_2d;
+                        if (xrayAnalysis?.imageType === 'PANORAMIC' && (xmax - xmin > 280 || ymax - ymin > 460)) return null;
                         const sev = getSeverityMeta(f.severity);
                         const dec = doctorDecisions[f.id] || 'PENDING';
                         const isRej = dec === 'REJECTED';
+                        const labelInside = ymin < 60;
 
                         return (
                           <div
@@ -462,7 +478,7 @@ export default function AiAnalysisTab({ standaloneMode = false }) {
                                 ? 'opacity-35 line-through border-dashed'
                                 : isCurrent
                                   ? 'ring-2 ring-purple-300 animate-pulse z-20'
-                                  : 'hover:opacity-100 opacity-80 z-10'
+                                  : 'hover:opacity-100 opacity-85 z-10'
                             }`}
                             style={{
                               top: `${ymin / 10}%`,
@@ -475,7 +491,7 @@ export default function AiAnalysisTab({ standaloneMode = false }) {
                             title={`AI Phát hiện: ${f.label} - Răng ${f.toothNumber} (${f.confidence}%)${isRej ? ' [BÁC SĨ ĐÃ BÁC BỎ]' : dec === 'ACCEPTED' ? ' [ĐÃ ĐỒNG Ý]' : ''}`}
                           >
                             <span
-                              className={`absolute -top-4 left-0 text-[9px] font-black text-white px-1 py-0.2 rounded shadow-xs whitespace-nowrap ${
+                              className={`absolute ${labelInside ? 'top-0.5' : '-top-4'} left-0 text-[9px] font-black text-white px-1 py-0.2 rounded shadow-xs whitespace-nowrap leading-tight ${
                                 isRej ? 'bg-slate-500 line-through' : ''
                               }`}
                               style={isRej ? {} : { backgroundColor: sev.stroke }}

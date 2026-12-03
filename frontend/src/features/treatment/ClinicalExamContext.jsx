@@ -172,6 +172,15 @@ export function ClinicalExamProvider({ children }) {
   // Dữ liệu điền sẵn cho modal chẩn đoán (Bước 3) khi bác sĩ chuyển phát hiện AI đã chấp nhận
   const [pendingDiagnosisPrefill, setPendingDiagnosisPrefill] = useState(null);
 
+  // Refs chống race condition khi chuyển bệnh nhân / chuyển đợt khám nhanh
+  const patientLoadSeqRef = useRef(0);
+  const xrayLoadSeqRef = useRef(0);
+  const currentPatientKeyRef = useRef(
+    initialPatient?.id || initialPatient?.patientCode || null
+  );
+  const currentExamIdRef = useRef(null);
+  currentExamIdRef.current = examinationResultId;
+
   // 6. Doctor Diagnosis State
   const [diagnosisScope, setDiagnosisScope] = useState('MULTI_TEETH'); // 'FULL_MOUTH' | 'UPPER_JAW' | 'LOWER_JAW' | 'MULTI_TEETH'
   const [selectedTeethList, setSelectedTeethList] = useState([]);
@@ -373,7 +382,41 @@ export function ClinicalExamProvider({ children }) {
   const loadPatientDataAndSessions = useCallback(
     async (targetPatient, targetMrId = null, targetExamId = null) => {
       if (!targetPatient) return;
+
+      const loadSeq = ++patientLoadSeqRef.current;
+      // Hủy mọi request tải X-quang đang bay của bệnh nhân / đợt khám cũ
+      xrayLoadSeqRef.current += 1;
+
+      const nextPatientKey = targetPatient.id || targetPatient.patientCode || null;
+      const isSwitchingPatient =
+        !currentPatientKeyRef.current ||
+        (nextPatientKey && String(currentPatientKeyRef.current) !== String(nextPatientKey));
+      currentPatientKeyRef.current = nextPatientKey;
+
+      // QUAN TRỌNG: Xóa sạch toàn bộ state đợt khám, sơ đồ răng, chẩn đoán và X-quang cũ NGAY LẬP TỨC
+      // trước khi gọi API bất đồng bộ để không bao giờ bị dính dữ liệu/X-quang của bệnh nhân trước.
       setLoadingPatient(true);
+      setMedicalRecord(null);
+      setTreatmentSessions([]);
+      setSelectedSessionId(null);
+      setIsHistoricalSession(false);
+      setExaminationResultId(null);
+      setExaminationResult(null);
+      setExaminedTeeth([]);
+      setTeethMap({});
+      setDiagnosisList([]);
+      setDiagnosisNotes('');
+      setExamReason('');
+      setActiveMarkingTool(null);
+      setIsMultiToothMode(false);
+      setXrayHistory([]);
+      setXrayAnalysis(null);
+      setPendingDiagnosisPrefill(null);
+      setIsXrayModalOpen(false);
+      if (isSwitchingPatient) {
+        setActiveTab('clinical');
+      }
+
       try {
         // 1. Nạp và bổ sung thông tin bệnh nhân nếu cần
         let currentPatient = { ...targetPatient };
@@ -382,6 +425,7 @@ export function ClinicalExamProvider({ children }) {
           (!currentPatient.gender || !currentPatient.fullName || currentPatient.fullName === 'Bệnh nhân')
         ) {
           const fetchedPatient = await getPatientByPatientCode(currentPatient.patientCode).catch(() => null);
+          if (loadSeq !== patientLoadSeqRef.current) return;
           if (fetchedPatient) {
             currentPatient = {
               ...currentPatient,
@@ -390,20 +434,25 @@ export function ClinicalExamProvider({ children }) {
             };
           }
         }
+        currentPatientKeyRef.current = currentPatient.id || currentPatient.patientCode || nextPatientKey;
         setPatient(currentPatient);
         if (currentPatient.phone || currentPatient.phoneNumber) {
           setPhoneSearchQuery(currentPatient.phone || currentPatient.phoneNumber);
+        } else {
+          setPhoneSearchQuery('');
         }
 
         // 2. Tải danh sách hồ sơ bệnh án của bệnh nhân
         let records = [];
         if (currentPatient.patientCode) {
           records = await getMedicalRecordsByPatientCode(currentPatient.patientCode).catch(() => []);
+          if (loadSeq !== patientLoadSeqRef.current) return;
         }
 
         let fetchedRecord = null;
         if (targetMrId) {
           fetchedRecord = await getMedicalRecordById(targetMrId).catch(() => null);
+          if (loadSeq !== patientLoadSeqRef.current) return;
         } else if (records.length > 0) {
           fetchedRecord = records[0];
         }
@@ -419,15 +468,13 @@ export function ClinicalExamProvider({ children }) {
               diagnosis: 'Thăm khám răng miệng',
               treatmentNotes: 'Khởi tạo hồ sơ khám bệnh',
             });
+            if (loadSeq !== patientLoadSeqRef.current) return;
           } catch (e) {
             console.warn('Không thể tự tạo hồ sơ bệnh án mới:', e);
           }
         }
 
         const activeMrId = fetchedRecord?.id || targetMrId || (records.length > 0 ? records[0].id : null);
-        if (fetchedRecord) {
-          setMedicalRecord(fetchedRecord);
-        }
 
         // 3. TẢI TOÀN BỘ DANH SÁCH ĐỢT KHÁM (ExaminationResult) CỦA BỆNH NHÂN NÀY TỪ CSDL
         let examResults = [];
@@ -436,9 +483,11 @@ export function ClinicalExamProvider({ children }) {
             getExaminationResultsByMedicalRecordId(r.id).catch(() => [])
           );
           const allExamsArrays = await Promise.all(allExamsPromises);
+          if (loadSeq !== patientLoadSeqRef.current) return;
           examResults = allExamsArrays.flat();
         } else if (activeMrId) {
           examResults = await getExaminationResultsByMedicalRecordId(activeMrId).catch(() => []);
+          if (loadSeq !== patientLoadSeqRef.current) return;
         }
 
         // Lọc trùng theo id
@@ -457,7 +506,13 @@ export function ClinicalExamProvider({ children }) {
         if (targetExamId && !uniqueExamsMap.has(String(targetExamId))) {
           try {
             const fetchedExam = await getExaminationResultById(targetExamId);
-            if (fetchedExam?.id) {
+            if (loadSeq !== patientLoadSeqRef.current) return;
+            if (
+              fetchedExam?.id &&
+              (!activeMrId ||
+                !fetchedExam.medicalRecordId ||
+                String(fetchedExam.medicalRecordId) === String(activeMrId))
+            ) {
               uniqueExamsMap.set(String(fetchedExam.id), fetchedExam);
               examResults.unshift(fetchedExam);
             }
@@ -466,6 +521,12 @@ export function ClinicalExamProvider({ children }) {
             console.info('targetExamId không phải là ExaminationResult:', targetExamId);
           }
         }
+
+        if (loadSeq !== patientLoadSeqRef.current) return;
+
+        // Cập nhật medicalRecord đồng thời với phiên khám để không tạo trạng thái trung gian
+        // (medicalRecord mới + examinationResultId cũ)
+        setMedicalRecord(fetchedRecord || null);
 
         // 4. Biến đổi danh sách ExaminationResult thật từ CSDL thành danh sách đợt điều trị
         const totalExams = examResults.length;
@@ -509,6 +570,8 @@ export function ClinicalExamProvider({ children }) {
           setTeethMap({});
           setExaminedTeeth([]);
           setExamReason('');
+          setXrayHistory([]);
+          setXrayAnalysis(null);
         } else {
           setTreatmentSessions(realSessions);
 
@@ -567,7 +630,9 @@ export function ClinicalExamProvider({ children }) {
       } catch (err) {
         console.warn('Lỗi khi tải dữ liệu khám bệnh:', err);
       } finally {
-        setLoadingPatient(false);
+        if (loadSeq === patientLoadSeqRef.current) {
+          setLoadingPatient(false);
+        }
       }
     },
     [fetchToothRecords]
@@ -657,10 +722,15 @@ export function ClinicalExamProvider({ children }) {
 
   // ================= Đóng hồ sơ / Xóa thông tin để tìm kiếm người khác =================
   const handleClearPatient = () => {
+    patientLoadSeqRef.current += 1;
+    xrayLoadSeqRef.current += 1;
+    currentPatientKeyRef.current = null;
+
     setPatient(null);
     setMedicalRecord(null);
     setTreatmentSessions([]);
     setSelectedSessionId(null);
+    setIsHistoricalSession(false);
     setExaminationResultId(null);
     setExaminationResult(null);
     setExaminedTeeth([]);
@@ -671,6 +741,13 @@ export function ClinicalExamProvider({ children }) {
     setPhoneSearchQuery('');
     setFoundPatientsList([]);
     setMultiplePatientsModalOpen(false);
+    setXrayHistory([]);
+    setXrayAnalysis(null);
+    setPendingDiagnosisPrefill(null);
+    setIsXrayModalOpen(false);
+    setActiveMarkingTool(null);
+    setIsMultiToothMode(false);
+    setActiveTab('clinical');
     toast.success('Đã đóng hồ sơ để tìm kiếm bệnh nhân khác');
   };
 
@@ -682,6 +759,12 @@ export function ClinicalExamProvider({ children }) {
       (s) => String(s.id) === sessionStr || String(s.examinationResultId) === sessionStr
     );
     if (!session) return;
+
+    // Reset X-quang của đợt cũ ngay lập tức để không bị dính khi chuyển đợt
+    xrayLoadSeqRef.current += 1;
+    setXrayHistory([]);
+    setXrayAnalysis(null);
+    setPendingDiagnosisPrefill(null);
 
     const isHistorical =
       session.disabled === false ||
@@ -815,6 +898,7 @@ export function ClinicalExamProvider({ children }) {
       await loadPatientDataAndSessions(patient, currentMrId, String(examRes.id));
 
       // Thiết lập trạng thái phiên khám mới hoàn toàn sạch sẽ
+      xrayLoadSeqRef.current += 1;
       setSelectedSessionId(String(examRes.id));
       setIsHistoricalSession(false);
       setActiveMarkingTool(null);
@@ -825,6 +909,9 @@ export function ClinicalExamProvider({ children }) {
       setExaminedTeeth([]);
       setDiagnosisList([]);
       setDiagnosisNotes(formData.notes || '');
+      setXrayHistory([]);
+      setXrayAnalysis(null);
+      setPendingDiagnosisPrefill(null);
       setActiveTab('clinical');
 
       // Cập nhật history state ngầm
@@ -1577,33 +1664,48 @@ export function ClinicalExamProvider({ children }) {
     setIsXrayModalOpen(true);
   };
 
-  // ================= X-QUANG & AI: tải lịch sử phim của đợt khám =================
+  // ================= X-QUANG & AI: tải lịch sử phim của ĐÚNG ĐỢT KHÁM hiện tại =================
   const loadXrayHistory = useCallback(async () => {
-    if (!examinationResultId && !medicalRecord?.id) {
+    const reqId = ++xrayLoadSeqRef.current;
+
+    // Nghiệp vụ chuẩn: Phim X-quang gắn chặt với từng đợt khám (examinationResultId).
+    // Nếu chưa có đợt khám hoặc đợt khám mới chưa chụp phim -> hiển thị trạng thái trống,
+    // TUYỆT ĐỐI KHÔNG tự kéo phim từ đợt khám cũ hay bệnh nhân cũ.
+    if (!examinationResultId) {
       setXrayHistory([]);
       setXrayAnalysis(null);
+      setIsLoadingXrayHistory(false);
       return;
     }
+
+    // Xóa phim cũ trên UI ngay lập tức trong lúc chờ tải phim của đợt khám hiện tại
+    setXrayHistory([]);
+    setXrayAnalysis(null);
+
     try {
       setIsLoadingXrayHistory(true);
-      let list = await getXrayAnalysisHistory({
-        examinationResultId: examinationResultId || undefined,
-        medicalRecordId: examinationResultId ? undefined : medicalRecord?.id,
+      const list = await getXrayAnalysisHistory({
+        examinationResultId,
+        medicalRecordId: medicalRecord?.id || undefined,
       }).catch(() => []);
-      if ((!Array.isArray(list) || list.length === 0) && examinationResultId && medicalRecord?.id) {
-        list = await getXrayAnalysisHistory({
-          medicalRecordId: medicalRecord.id,
-        }).catch(() => []);
-      }
-      const safeList = Array.isArray(list) ? list : [];
+
+      // Bỏ qua kết quả nếu người dùng đã chuyển bệnh nhân hoặc chuyển đợt khám trong lúc chờ API
+      if (reqId !== xrayLoadSeqRef.current) return;
+
+      const safeList = (Array.isArray(list) ? list : []).filter(
+        (item) => !item?.examinationResultId || String(item.examinationResultId) === String(examinationResultId)
+      );
       setXrayHistory(safeList);
       setXrayAnalysis(safeList[0] || null);
     } catch (err) {
+      if (reqId !== xrayLoadSeqRef.current) return;
       console.warn('Không tải được lịch sử phân tích X-quang:', err);
       setXrayHistory([]);
       setXrayAnalysis(null);
     } finally {
-      setIsLoadingXrayHistory(false);
+      if (reqId === xrayLoadSeqRef.current) {
+        setIsLoadingXrayHistory(false);
+      }
     }
   }, [examinationResultId, medicalRecord?.id]);
 
@@ -1618,19 +1720,29 @@ export function ClinicalExamProvider({ children }) {
       toast.error('Vui lòng chọn hoặc khởi tạo đợt khám trước khi phân tích phim X-quang.');
       return null;
     }
+    const targetExamId = String(examinationResultId);
+    const targetPatientKey = currentPatientKeyRef.current;
     const ageYears = patient?.dateOfBirth
       ? new Date().getFullYear() - new Date(patient.dateOfBirth).getFullYear()
       : '';
     setIsAiAnalyzing(true);
-    toast.loading('AI đang tiền xử lý, phân loại và đọc phim (mô hình lớn + soi chi tiết từng vùng)... có thể mất 1-2 phút', { id: 'ai-scan' });
+    toast.loading('AI đang phân tích chuyên sâu từng răng và đối chiếu tọa độ trên phim X-quang...', { id: 'ai-scan' });
     try {
       const result = await analyzeXrayImage(file, {
         medicalRecordId: medicalRecord?.id,
-        examinationResultId: examinationResultId || undefined,
+        examinationResultId: targetExamId,
         imageType,
         patientAge: Number.isFinite(ageYears) && ageYears > 0 ? ageYears : '',
         chiefComplaint: examReason || '',
       });
+      // Bảo vệ: nếu bác sĩ đã chuyển bệnh nhân hoặc đợt khám khác trong lúc AI đang quét, không ghi đè UI
+      if (
+        String(currentExamIdRef.current) !== targetExamId ||
+        currentPatientKeyRef.current !== targetPatientKey
+      ) {
+        toast.dismiss('ai-scan');
+        return null;
+      }
       setXrayAnalysis(result);
       setXrayHistory((prev) => [result, ...prev.filter((h) => h.analysisId !== result.analysisId || !result.analysisId)]);
       setAiOverlayEnabled(true);
@@ -1638,9 +1750,13 @@ export function ClinicalExamProvider({ children }) {
         toast.error('Ảnh tải lên không phải phim X-quang nha khoa hợp lệ.', { id: 'ai-scan' });
       } else {
         const n = result?.findings?.length || 0;
-        toast.success(n > 0 ? `AI phát hiện ${n} dấu hiệu cần đối soát trên phim.` : 'AI không ghi nhận tổn thương rõ ràng trên phim.', {
-          id: 'ai-scan',
-        });
+        const sec = result?.pipeline?.durationMs ? ` (${(result.pipeline.durationMs / 1000).toFixed(1)}s)` : '';
+        toast.success(
+          n > 0
+            ? `AI phát hiện ${n} dấu hiệu cần đối soát trên phim${sec}.`
+            : `AI không ghi nhận tổn thương rõ ràng trên phim${sec}.`,
+          { id: 'ai-scan' }
+        );
       }
       if (result?.storageWarning) toast(result.storageWarning, { icon: '⚠️' });
       return result;
