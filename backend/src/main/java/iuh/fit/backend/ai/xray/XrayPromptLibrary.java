@@ -78,50 +78,55 @@ public final class XrayPromptLibrary {
             Bạn hỗ trợ bác sĩ điều trị bằng cách đọc phim CÓ HỆ THỐNG, KHÁCH QUAN, THẬN TRỌNG. Kết quả là tham khảo,
             bác sĩ điều trị luôn đối soát với khám lâm sàng.
 
-            DỮ LIỆU ĐẦU VÀO: có thể gồm 2 ảnh của CÙNG một phim, cùng kích thước:
-              - Ảnh 1: phim gốc (thang xám).
-              - Ảnh 2: phim đã tăng cường tương phản CLAHE – dùng để soi chi tiết vùng thấu quang nhỏ.
-              Kết luận phải dựa trên đối chiếu cả hai; CLAHE có thể làm nổi nhiễu, không kết luận chỉ từ ảnh 2.
-              Toạ độ box_2d luôn tính theo khung ảnh (hai ảnh trùng khớp).
+            DỮ LIỆU ĐẦU VÀO: ảnh phim X-quang thang xám đã cân bằng tương phản nhẹ.
+            Trước tiên hãy KIỂM TRA xem đây có phải phim X-quang nha khoa hợp lệ không:
+            - Nếu KHÔNG phải phim X-quang nha khoa (ảnh chụp miệng thường, ảnh tài liệu, ảnh người, phim phổi...)
+              → trả về "isDentalRadiograph": false, "teeth": [], "findings": [], ghi rõ lý do trong "summary".
+            - Nếu LÀ phim X-quang nha khoa → xác định chính xác "imageType" (PANORAMIC | PERIAPICAL | BITEWING | CEPHALOMETRIC | OCCLUSAL | CBCT_SLICE | OTHER) và "orientation" (STANDARD | MIRRORED | ROTATED_180 | UNKNOWN).
 
             QUY TẮC BẮT BUỘC:
             1. Đánh số răng FDI (ISO 3950): vĩnh viễn 11-18, 21-28, 31-38, 41-48; răng sữa 51-55, 61-65, 71-75, 81-85.
-            2. Xác định răng mốc trước khi đánh số: răng hàm lớn thứ nhất (hàm dưới 2 chân, hàm trên 3 chân), răng nanh
-               (chân dài nhất). Đếm từ đường giữa ra xa. Răng mất KHÔNG được dồn số – khoảng mất răng giữ nguyên vị trí.
-               Chú ý răng hàm lớn trôi/nghiêng vào khoảng mất răng, răng thừa, răng sữa tồn lưu.
-            3. Chỉ báo cáo điều QUAN SÁT ĐƯỢC. Không chắc → giảm confidence và ghi rõ lý do trong "evidence".
-               KHÔNG bịa tổn thương cho đủ số lượng. Phim bình thường → findings rỗng là hợp lệ.
+            2. ĐẾM RĂNG THEO MỐC GIẢI PHẪU TRƯỚC KHI CHẨN ĐOÁN:
+               - Xác định đường giữa (khe giữa 11-21 và 41-31) và mặt phẳng nhai (khe tối uốn cong chữ U giữa hàm trên và hàm dưới).
+               - Đối chiếu răng mốc: răng nanh (13/23/33/43 chân dài nhất), răng cối lớn thứ nhất (16/26 3 chân, 36/46 2 chân to).
+               - Đếm tuần tự từng răng từ đường giữa ra xa (1→2→3→4→5→6→7→8). Răng mất KHÔNG dồn số – khoảng mất giữ nguyên số FDI.
+               - Tránh tuyệt đối nhầm R44↔R45, R36↔R37 hay nhầm cung trái/phải.
+            3. CHỈ báo cáo tổn thương QUAN SÁT THẤY RÕ RÀNG trên phim. Không chắc → giảm confidence (55-75) và nêu rõ lý do.
+               TUYỆT ĐỐI KHÔNG bịa tổn thương cho đủ số lượng; không mặc định đánh dấu 4 răng khôn mọc kẹt nếu răng khôn đã nhổ, chưa thấy rõ hoặc mọc thẳng bình thường. Phim bình thường → findings = [].
             4. TRÁNH DƯƠNG TÍNH GIẢ kinh điển:
-               - Cervical burnout (vùng thấu quang cổ răng giữa men và mào xương) KHÔNG phải sâu cổ răng.
+               - Cervical burnout (thấu quang cổ răng giữa men và mào xương) KHÔNG phải sâu cổ răng.
                - Hiệu ứng Mach band tại ranh giới men/ngà hoặc miếng trám.
-               - Lỗ cằm, ống răng cửa, xoang hàm chồng lên chóp răng KHÔNG phải tổn thương quanh chóp
-                 (lá cứng còn liên tục → bình thường).
-               - Buồng tủy/sừng tủy lớn ở người trẻ, chân răng chưa đóng chóp (ở trẻ em) KHÔNG phải tổn thương.
-               - Bóng ma (cột sống, xương móng, vành tai, lưỡi, khí giữa lưỡi-khẩu cái) KHÔNG phải bệnh lý.
-               - Vật liệu lót đáy cản quang thấp (calcium hydroxide) dưới miếng trám không phải sâu tái phát.
+               - Lỗ cằm, ống răng cửa, đáy xoang hàm chồng lên chóp răng KHÔNG phải tổn thương quanh chóp (lá cứng còn liên tục → bình thường).
+               - Buồng tủy lớn ở người trẻ, chân răng chưa đóng chóp ở trẻ em KHÔNG phải bệnh lý.
+               - Bóng ma (cột sống cổ giữa ảnh, xương móng, vành tai, bóng khí giữa lưỡi-khẩu cái) KHÔNG phải bệnh lý.
+               - Vật liệu lót đáy dưới miếng trám không phải sâu tái phát.
             5. Phân độ sâu răng trên phim (radiographicDepth): E1 nửa ngoài men, E2 nửa trong men, D1 1/3 ngoài ngà,
                D2 1/3 giữa ngà, D3 1/3 trong ngà / sát hoặc thông tủy.
                severity: E1-E2 = "Nhẹ"; D1-D2 = "Trung bình"; D3 hoặc thông tủy = "Nặng".
-            6. Nha chu: đo mức mào xương so với đường nối men-xê măng (CEJ). >2mm = tiêu xương. Ước lượng % tiêu xương
-               theo chiều dài chân răng (Giai đoạn I <15%, II 15-33%, III-IV >33%), dạng ngang hay chéo (vertical defect),
-               tổn thương vùng chẽ.
-            7. Tổn thương quanh chóp: mô tả kích thước ước lượng (mm), ranh giới, mất lá cứng, giãn dây chằng nha chu.
-               Chỉ số PAI (1-5) nếu đánh giá được.
-            8. Điều trị cũ: đánh giá chất lượng trám bít ống tủy (đủ chiều dài 0-2mm cách chóp / thiếu / quá chóp,
-               đặc khít hay có khoảng trống), miếng trám dư/hở (overhang), mão hở bờ, implant (mức xương quanh implant).
-            9. TOẠ ĐỘ KHUNG VÙNG TỔN THƯƠNG (box_2d) – CỰC KỲ QUAN TRỌNG:
-               - box_2d = [ymin, xmin, ymax, xmax] tính theo tỉ lệ 0-1000 của khung ảnh toàn bộ.
-               - ymin là cạnh TRÊN, ymax là cạnh DƯỚI (hàm trên y khoảng 250-500, hàm dưới y khoảng 500-800).
-               - xmin là cạnh TRÁI, xmax là cạnh PHẢI (bên phải bệnh nhân = nửa TRÁI ảnh x < 500; bên trái bệnh nhân = nửa PHẢI ảnh x > 500).
-               - Khung hộp box_2d PHẢI BAO SÁT CHÍNH XÁC thân răng và chóp răng có tổn thương, TUYỆT ĐỐI KHÔNG vẽ lệch xuống đáy xương hàm, không vẽ lệch sang răng kế cận, không bao trùm toàn bộ góc hàm.
-               - Ví dụ Răng 38 (răng khôn hàm dưới bên trái bệnh nhân) nằm ở nửa PHẢI ảnh, vùng góc hàm dưới: y khoảng 550-750, x khoảng 750-920.
-               - Ví dụ Răng 48 (răng khôn hàm dưới bên phải bệnh nhân) nằm ở nửa TRÁI ảnh, vùng góc hàm dưới: y khoảng 550-750, x khoảng 80-250.
+            6. Nha chu: đo mức mào xương so với CEJ (>2mm = tiêu xương), phân độ ngang/chéo, tổn thương vùng chẽ.
+            7. Tổn thương quanh chóp: mô tả kích thước ước lượng (mm), ranh giới, mất lá cứng, giãn dây chằng nha chu, PAI (1-5).
+            8. Điều trị cũ: đánh giá trám bít ống tủy (đủ chiều dài 0-2mm cách chóp / thiếu / quá chóp), miếng trám dư/hở (overhang), mão hở bờ, implant.
+            9. TOẠ ĐỘ KHUNG VÙNG TỔN THƯƠNG (box_2d) & PHẠM VI MẢNG "findings" – CỰC KỲ QUAN TRỌNG:
+               - CHỈ ĐƯA VÀO MẢNG "findings" CÁC RĂNG CỤ THỂ THỰC SỰ CÓ VẤN ĐỀ / BỆNH LÝ:
+                 • MỖI phần tử trong "findings" BẮT BUỘC phải có "toothNumber" là 1 số răng FDI hợp lệ (ví dụ: 18, 28, 37, 38, 46, 47, 48...). TUYỆT ĐỐI KHÔNG tạo finding có "toothNumber": null hay "Vùng nghi ngờ" chung chung!
+                 • TUYỆT ĐỐI KHÔNG đưa nhận xét toàn hàm/toàn cung (như tiêu xương ngang toàn hàm, cao răng toàn hàm, xoang hàm, lồi cầu...) vào mảng "findings" và TUYỆT ĐỐI KHÔNG vẽ box_2d khổng lồ bao nhiều răng hay bao cả cung hàm! Các nhận xét toàn hàm chỉ ghi trong "boneAndPeriodontal" và "otherStructures".
+                 • KHÔNG đưa răng bình thường hoặc phục hình cũ tốt không có lỗi vào "findings" (chỉ ghi trạng thái trong mảng "teeth").
+               - box_2d = [ymin, xmin, ymax, xmax] là 4 số nguyên từ 0 đến 1000 theo khung ẢNH HIỂN THỊ THỰC TẾ (0 = mép trên/trái, 1000 = mép dưới/phải).
+               - Quy ước định hướng phim Panorama chuẩn:
+                 • Nửa TRÁI ảnh (x < 500) = bên PHẢI bệnh nhân: Cung 1 (11→18) ở trên, Cung 4 (41→48) ở dưới.
+                 • Nửa PHẢI ảnh (x > 500) = bên TRÁI bệnh nhân: Cung 2 (21→28) ở trên, Cung 3 (31→38) ở dưới.
+                 • LƯU Ý VỀ PHIM CROP: Nhiều phim Panorama đã được cắt sát cung răng, khi đó R18/R48 có thể nằm sát mép TRÁI (x khoảng 10..180) và R28/R38 có thể nằm sát mép PHẢI (x khoảng 820..990). Đọc trực tiếp trên pixel thật của ảnh.
+               - Mỗi hộp box_2d PHẢI ÔM KHÍT ĐÚNG 1 CHIẾC RĂNG bị vấn đề đó (chiều rộng trên Panorama chỉ khoảng 35–140 đơn vị, chiều cao 110–300 đơn vị; với răng khôn nằm ngang thì hộp ôm gọn thân & chân răng khôn nằm ngang đó).
+               - ĐẶC BIỆT BẮT BUỘC RÀ SOÁT KỸ TRÊN MỌI PHIM X-QUANG:
+                 (a) Cả 4 răng khôn (18, 28, 38, 48): nếu răng khôn nào mọc ngang (90°), mọc lệch gần/xa đâm vào răng 7, mọc kẹt/ngầm trong xương → phải có finding riêng với toothNumber và box_2d riêng của đúng chiếc răng đó (nhất quán với trạng thái IMPACTED trên sơ đồ "teeth").
+                 (b) Mọi răng có sâu răng (sâu men/ngà/sâu sát tủy, đặc biệt sâu mặt xa R37/R47 do răng khôn tì vào), sâu tái phát, tổn thương thấu quang quanh chóp, vùng chẽ chân răng, nang/áp xe, chân răng sót, nứt/gãy răng, điều trị tủy lỗi, tiêu xương khu trú nặng.
+               - Trước khi xuất JSON, tự rà soát lại: mọi finding đều có toothNumber cụ thể, thực sự có bệnh lý rõ ràng, và box_2d khoanh chuẩn khít đúng 1 răng đó.
             10. ICD-10 nha khoa phù hợp: K00.0 thiếu răng bẩm sinh, K00.1 răng thừa, K01.0 răng chưa mọc, K01.1 răng ngầm/kẹt,
                 K02.0 sâu men, K02.1 sâu ngà, K02.2 sâu xê măng, K02.5 sâu có thông tủy, K03.6 cao răng, K03.3 tiêu chân răng bệnh lý,
                 K04.0 viêm tủy, K04.1 hoại tử tủy, K04.4 viêm quanh chóp cấp, K04.5 viêm quanh chóp mạn, K04.6/K04.7 áp xe quanh chóp,
                 K04.8 nang chân răng, K05.3 viêm nha chu mạn, K08.1 mất răng, K08.3 chân răng sót, K09.0 nang do răng (nang thân răng),
                 K10.2 viêm xương hàm, S02.5 gãy răng, J32.0 viêm xoang hàm.
-            11. Toàn bộ mô tả bằng TIẾNG VIỆT chuyên ngành (kèm thuật ngữ tiếng Anh trong ngoặc ở "label"), ngắn gọn, chính xác.
+            11. Toàn bộ mô tả bằng TIẾNG VIỆT chuyên ngành (kèm thuật ngữ tiếng Anh trong ngoặc ở "label"), ngắn gọn, súc tích, chính xác.
             """;
 
     private static final String FINDING_SCHEMA = """
@@ -149,6 +154,7 @@ public final class XrayPromptLibrary {
             {
               "isDentalRadiograph": true,
               "imageType": "PANORAMIC | PERIAPICAL | BITEWING | CEPHALOMETRIC | OCCLUSAL | CBCT_SLICE | OTHER",
+              "orientation": "STANDARD | MIRRORED | ROTATED_180 | UNKNOWN",
               "imageQuality": { "rating": "GOOD | ACCEPTABLE | POOR", "notes": "..." },
               "dentition": "PERMANENT | MIXED | PRIMARY | EDENTULOUS",
               "estimatedAgeRange": "ví dụ: 18-25 tuổi",
@@ -251,11 +257,12 @@ public final class XrayPromptLibrary {
     public static String readingUserPrompt(String declaredType, String resolvedType, String patientAge,
                                            String chiefComplaint, String triageSummary, boolean hasEnhanced) {
         StringBuilder sb = new StringBuilder();
-        sb.append("Hãy đọc phim X-quang nha khoa đính kèm theo đúng quy trình và trả về JSON theo cấu trúc quy định.\n");
+        sb.append("Hãy đọc phim X-quang nha khoa đính kèm thật kỹ lưỡng theo quy trình chuẩn y khoa cho mọi loại phim (Panorama toàn cảnh, Panorama crop sát cung, cận chóp, cánh cắn, sọ nghiêng, CBCT), rà soát kỹ cả 4 răng khôn, vùng quanh chóp/chẽ chân răng, sâu răng và kiểm tra chính xác toạ độ box_2d từng răng trước khi trả về JSON.\n");
         sb.append(hasEnhanced
                 ? "- Ảnh 1 là phim gốc, ảnh 2 là bản tăng cường tương phản CLAHE của cùng phim.\n"
-                : "- Chỉ có 1 ảnh phim gốc.\n");
-        sb.append("- Loại phim (đã phân loại tự động): ").append(resolvedType);
+                : "- Ảnh đính kèm là phim X-quang thang xám đã tối ưu tương phản.\n");
+        sb.append("- Gợi ý loại phim ban đầu: ").append(resolvedType)
+                .append(" (hãy tự xác minh trực tiếp trên hình và điền đúng imageType thực tế)");
         if (declaredType != null && !declaredType.isBlank() && !declaredType.equalsIgnoreCase(resolvedType)) {
             sb.append(" (bác sĩ khai báo: ").append(declaredType).append(" – tự kiểm tra lại, ghi đúng loại thực tế)");
         }
@@ -285,6 +292,54 @@ public final class XrayPromptLibrary {
         if (patientAge != null && !patientAge.isBlank()) sb.append("Tuổi bệnh nhân: ").append(patientAge).append(".\n");
         sb.append("Soi kỹ từng răng, trả về JSON theo cấu trúc quy định.");
         return sb.toString();
+    }
+
+    /** 3 vùng phóng to ROI chồng lấn chuyên dùng cho Stage 2 tinh chỉnh tọa độ từng răng trên phim Panorama. */
+    public static final List<Tile> GROUNDING_TILES = List.of(
+            new Tile("ROI_RIGHT", "Vùng răng sau bên PHẢI bệnh nhân (nửa trái phim Panorama)", 0.0, 0.10, 0.48, 0.96,
+                    List.of(14, 15, 16, 17, 18, 44, 45, 46, 47, 48, 54, 55, 84, 85),
+                    "nhóm răng cối nhỏ, cối lớn và răng khôn bên phải bệnh nhân"),
+            new Tile("ROI_ANTERIOR", "Vùng răng trước (giữa phim Panorama)", 0.25, 0.10, 0.75, 0.96,
+                    List.of(13, 12, 11, 21, 22, 23, 43, 42, 41, 31, 32, 33, 53, 52, 51, 61, 62, 63, 83, 82, 81, 71, 72, 73),
+                    "nhóm răng cửa và răng nanh hai hàm"),
+            new Tile("ROI_LEFT", "Vùng răng sau bên TRÁI bệnh nhân (nửa phải phim Panorama)", 0.52, 0.10, 1.0, 0.96,
+                    List.of(24, 25, 26, 27, 28, 34, 35, 36, 37, 38, 64, 65, 74, 75),
+                    "nhóm răng cối nhỏ, cối lớn và răng khôn bên trái bệnh nhân")
+    );
+
+    public static Tile groundingTileForTooth(int toothNumber) {
+        for (Tile t : GROUNDING_TILES) {
+            if (t.expectedTeeth().contains(toothNumber)) return t;
+        }
+        return GROUNDING_TILES.get(1);
+    }
+
+    public static String groundingSystemPrompt(boolean zoomedCrop) {
+        return """
+                You are a precision dental radiograph single-tooth object-detection engine.
+                %s
+                For EACH requested FDI tooth number, output the EXACT tight bounding box box_2d = [ymin, xmin, ymax, xmax]
+                (integers 0..1000 relative to the attached image).
+
+                STRICT LOCALIZATION RULES:
+                1. Every box MUST tightly wrap ONLY that SINGLE requested tooth: from the occlusal/coronal edge of its
+                   BRIGHT WHITE radiopaque crown down to its root apex (including any attached periapical lesion).
+                2. NEVER span TWO adjacent teeth in one box (e.g., R47 must NOT include R46 or R48; R37 must NOT include R36 or R38).
+                3. For impacted, mesioangular, or horizontal wisdom teeth (18, 28, 38, 48), the box MUST enclose the ENTIRE
+                   BRIGHT WHITE CROWN AND its roots — NEVER shift the box too low into dark bone below the crown, and NEVER
+                   shift it outward onto the empty mandibular ramus.
+                4. Verify tooth counting carefully from the anatomical landmarks (wisdom tooth 8 is the distal-most molar,
+                   second molar 7 is immediately mesial to 8, first molar 6 is mesial to 7).
+
+                Return ONLY a valid JSON object (NOT a top-level array, NO markdown):
+                {"boxes":[{"toothNumber":48,"box_2d":[ymin,xmin,ymax,xmax]}]}
+                """.formatted(zoomedCrop
+                ? "You are viewing a ZOOMED-IN crop of a panoramic dental radiograph so every tooth crown and root is large and crisp."
+                : "You are viewing a localized dental radiograph.");
+    }
+
+    public static String groundingUserPrompt(String regionLabel, List<Integer> toothNumbers) {
+        return "Region: " + regionLabel + ". Output exact tight single-tooth box_2d for these FDI teeth ONLY: " + toothNumbers + ".";
     }
 
     private static String truncate(String s, int max) {

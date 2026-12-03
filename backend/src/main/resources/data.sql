@@ -559,6 +559,9 @@ ON CONFLICT (id) DO NOTHING;
 -- Dọn dẹp ràng buộc khóa ngoại cũ không tương thích kiểu dữ liệu (nếu có)
 ALTER TABLE IF EXISTS invoice_details DROP CONSTRAINT IF EXISTS fk6olubg9il8wjve6h3dql5wpi;
 
+-- Gỡ bỏ ràng buộc UNIQUE cũ trên xray_analysis.xray_image_id để 1 đợt khám / 1 phim X-quang có thể lưu nhiều lần phân tích (lịch sử phân tích lại)
+ALTER TABLE IF EXISTS xray_analysis DROP CONSTRAINT IF EXISTS xray_analysis_xray_image_id_key;
+
 -- Đảm bảo đầy đủ các cột bổ sung & Optimistic Locking khi chạy trên CSDL đã tồn tại
 ALTER TABLE IF EXISTS appointments ADD COLUMN IF NOT EXISTS appointment_code VARCHAR(40);
 ALTER TABLE IF EXISTS appointments ADD COLUMN IF NOT EXISTS is_check BOOLEAN DEFAULT FALSE;

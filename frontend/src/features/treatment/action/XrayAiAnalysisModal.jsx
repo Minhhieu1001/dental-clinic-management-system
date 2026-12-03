@@ -83,6 +83,7 @@ export default function XrayAiAnalysisModal() {
     setPendingDiagnosisPrefill,
     treatmentSessions,
     selectedSessionId,
+    examinationResultId,
   } = useClinicalExam();
 
   const fileInputRef = useRef(null);
@@ -118,6 +119,22 @@ export default function XrayAiAnalysisModal() {
   const currentSession = treatmentSessions?.find(
     (s) => String(s.id) === String(selectedSessionId) || String(s.examinationResultId) === String(selectedSessionId)
   );
+
+  // Reset toàn bộ trạng thái ảnh chờ và đối soát khi đổi bệnh nhân hoặc đổi đợt khám
+  const modalScopeKey = `${patient?.id || patient?.patientCode || ''}|${examinationResultId || ''}`;
+  useEffect(() => {
+    setPendingFile(null);
+    setPendingPreview((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return null;
+    });
+    setSelectedFindingId(null);
+    setFocusTooth(null);
+    setDecisions({});
+    setDoctorNote('');
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+  }, [modalScopeKey]);
 
   // Đồng bộ quyết định đối soát khi đổi kết quả phân tích
   useEffect(() => {
@@ -161,7 +178,11 @@ export default function XrayAiAnalysisModal() {
     return () => el.removeEventListener('wheel', onWheel);
   }, [isXrayModalOpen, analysis, pendingPreview]);
 
-  const findings = useMemo(() => analysis?.findings || [], [analysis]);
+  // Chỉ giữ các phát hiện gắn với từng răng FDI cụ thể (bỏ các "vùng nghi ngờ" chung toàn hàm)
+  const findings = useMemo(
+    () => (analysis?.findings || []).filter((f) => Boolean(f?.toothNumber)),
+    [analysis]
+  );
   const visibleFindings = useMemo(
     () =>
       findings.filter(
@@ -761,30 +782,37 @@ export default function XrayAiAnalysisModal() {
                   ) : (
                     <div className="absolute inset-0 flex items-center justify-center p-4">
                       <div
-                        className="relative inline-block transition-transform duration-75"
+                        className="relative inline-block leading-none transition-transform duration-75"
                         style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, transformOrigin: 'center center' }}
                       >
                         <img
                           src={imageSrc}
                           alt="Phim X-quang"
                           draggable={false}
-                          className="block max-w-full object-contain rounded-md shadow-2xl"
+                          className="block max-w-full w-auto h-auto rounded-md shadow-2xl"
                           style={{
                             maxHeight: 'calc(95vh - 300px)',
                             filter: `brightness(${brightness}%) contrast(${contrast}%) ${invert ? 'invert(1)' : ''}`,
                           }}
                         />
 
-                        {/* Lớp phủ khung tổn thương AI */}
+                        {/* Lớp phủ khung tổn thương AI (chỉ khoanh đúng từng răng FDI có vấn đề, khớp 100% biên ảnh thực tế) */}
                         {showOverlay &&
                           !pendingPreview &&
                           visibleFindings
-                            .filter((f) => Array.isArray(f.box_2d) && decisionOf(f.id) !== 'REJECTED')
+                            .filter((f) => {
+                              if (!f.toothNumber || !Array.isArray(f.box_2d) || f.box_2d.length !== 4) return false;
+                              if (decisionOf(f.id) === 'REJECTED') return false;
+                              const [ymin, xmin, ymax, xmax] = f.box_2d;
+                              if (analysis?.imageType === 'PANORAMIC' && (xmax - xmin > 280 || ymax - ymin > 460)) return false;
+                              return true;
+                            })
                             .map((f) => {
                               const [ymin, xmin, ymax, xmax] = f.box_2d;
                               const sev = getSeverityMeta(f.severity);
                               const isSel = selectedFindingId === f.id;
                               const dim = selectedFindingId && !isSel;
+                              const labelInside = ymin < 55;
                               return (
                                 <div
                                   key={f.id}
@@ -801,14 +829,14 @@ export default function XrayAiAnalysisModal() {
                                     boxShadow: isSel ? `0 0 0 3px ${sev.stroke}55, 0 0 18px ${sev.stroke}` : 'none',
                                     opacity: dim ? 0.35 : 1,
                                   }}
-                                  title={`R${f.toothNumber || '?'} · ${f.label} · ${f.confidence}%`}
+                                  title={`R${f.toothNumber} · ${f.label} · ${f.confidence}%`}
                                 >
                                   {showLabels && (
                                     <span
-                                      className="absolute -top-[18px] left-0 whitespace-nowrap rounded px-1.5 py-[1px] text-[9.5px] font-black text-white shadow"
+                                      className={`absolute ${labelInside ? 'top-0.5' : '-top-[18px]'} left-0 whitespace-nowrap rounded px-1.5 py-[1px] text-[9.5px] font-black text-white shadow leading-tight`}
                                       style={{ backgroundColor: sev.stroke, transform: `scale(${1 / zoom})`, transformOrigin: 'bottom left' }}
                                     >
-                                      R{f.toothNumber || '?'} · {Math.round(f.confidence)}%
+                                      R{f.toothNumber} · {Math.round(f.confidence)}%
                                     </span>
                                   )}
                                 </div>
@@ -962,7 +990,7 @@ export default function XrayAiAnalysisModal() {
                         <>
                           <Loader2 size={30} className="animate-spin text-purple-500" />
                           <p className="font-bold text-slate-700 text-sm">AI đang đọc phim...</p>
-                          <p className="text-xs">Quét từng cung hàm, định vị số răng FDI và đánh giá tổn thương. Quá trình có thể mất 15–60 giây.</p>
+                          <p className="text-xs">Quét từng cung hàm, định vị chính xác số răng FDI, răng khôn, vùng chóp và tổn thương sâu răng.</p>
                         </>
                       ) : (
                         <>

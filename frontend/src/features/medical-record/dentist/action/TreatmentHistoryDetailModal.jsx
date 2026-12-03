@@ -326,9 +326,11 @@ export const TreatmentHistoryDetailModal = ({
       try {
         let list = [];
         if (examId) {
-          list = await getXrayAnalysisHistory({ examinationResultId: examId }).catch(() => []);
-        }
-        if ((!Array.isArray(list) || list.length === 0) && medRecordId) {
+          list = await getXrayAnalysisHistory({
+            examinationResultId: examId,
+            medicalRecordId: medRecordId || undefined,
+          }).catch(() => []);
+        } else if (medRecordId) {
           list = await getXrayAnalysisHistory({ medicalRecordId: medRecordId });
         }
         if (isMounted) {

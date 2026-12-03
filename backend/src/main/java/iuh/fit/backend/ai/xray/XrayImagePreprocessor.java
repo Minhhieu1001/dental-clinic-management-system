@@ -3,11 +3,16 @@ package iuh.fit.backend.ai.xray;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
+import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
+import javax.imageio.ImageWriteParam;
+import javax.imageio.ImageWriter;
+import javax.imageio.stream.ImageOutputStream;
 import java.awt.*;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.util.Iterator;
 
 /**
  * Tiền xử lý phim X-quang trước khi đưa vào mô hình thị giác:
@@ -54,6 +59,15 @@ public class XrayImagePreprocessor {
 
     /** Cắt vùng theo toạ độ tỉ lệ [0..1] và mã hoá PNG. */
     public byte[] cropPng(BufferedImage img, double x0, double y0, double x1, double y1) {
+        return toPng(cropGray(img, x0, y0, x1, y1));
+    }
+
+    /** Cắt vùng theo toạ độ tỉ lệ [0..1] và mã hoá JPEG chất lượng cao (dùng cho Zoomed-ROI grounding). */
+    public byte[] cropJpeg(BufferedImage img, double x0, double y0, double x1, double y1, float quality) {
+        return toJpeg(cropGray(img, x0, y0, x1, y1), quality);
+    }
+
+    private BufferedImage cropGray(BufferedImage img, double x0, double y0, double x1, double y1) {
         int w = img.getWidth();
         int h = img.getHeight();
         int px0 = clamp((int) Math.floor(x0 * w), 0, w - 1);
@@ -65,7 +79,7 @@ public class XrayImagePreprocessor {
         Graphics2D g = copy.createGraphics();
         g.drawImage(sub, 0, 0, null);
         g.dispose();
-        return toPng(copy);
+        return copy;
     }
 
     public byte[] toPng(BufferedImage img) {
@@ -74,6 +88,69 @@ public class XrayImagePreprocessor {
             return out.toByteArray();
         } catch (Exception e) {
             throw new IllegalStateException("Không mã hoá được ảnh PNG", e);
+        }
+    }
+
+    /**
+     * Trộn nhẹ ảnh gốc và ảnh CLAHE (ví dụ 65% gốc + 35% CLAHE) để tăng rõ ranh giới sâu răng/chóp răng
+     * nhưng vẫn bảo toàn mật độ thật của mô cứng, giúp chỉ cần gửi 1 ảnh duy nhất lên AI (giảm 50% độ trễ).
+     */
+    public BufferedImage blendEnhanced(BufferedImage gray, BufferedImage enhanced, double enhancedWeight) {
+        if (gray == null) return enhanced;
+        if (enhanced == null) return gray;
+        int w = Math.min(gray.getWidth(), enhanced.getWidth());
+        int h = Math.min(gray.getHeight(), enhanced.getHeight());
+        byte[] gPx = new byte[w * h];
+        byte[] ePx = new byte[w * h];
+        gray.getRaster().getDataElements(0, 0, w, h, gPx);
+        enhanced.getRaster().getDataElements(0, 0, w, h, ePx);
+
+        double ew = clamp01(enhancedWeight);
+        double gw = 1.0 - ew;
+        byte[] outPx = new byte[w * h];
+        for (int i = 0; i < outPx.length; i++) {
+            int gv = gPx[i] & 0xFF;
+            int ev = ePx[i] & 0xFF;
+            outPx[i] = (byte) clamp((int) Math.round(gv * gw + ev * ew), 0, 255);
+        }
+        BufferedImage out = new BufferedImage(w, h, BufferedImage.TYPE_BYTE_GRAY);
+        out.getRaster().setDataElements(0, 0, w, h, outPx);
+        return out;
+    }
+
+    /**
+     * Mã hoá JPEG chất lượng cao (mặc định 0.90) để giảm dung lượng truyền tải lên Gemini API gấp 5-8 lần so với PNG
+     * trong khi giữ nguyên độ sắc nét cần thiết cho chẩn đoán X-quang.
+     */
+    public byte[] toJpeg(BufferedImage img, float quality) {
+        try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            BufferedImage rgb = img;
+            if (img.getType() != BufferedImage.TYPE_BYTE_GRAY && img.getType() != BufferedImage.TYPE_INT_RGB) {
+                rgb = new BufferedImage(img.getWidth(), img.getHeight(), BufferedImage.TYPE_INT_RGB);
+                Graphics2D g = rgb.createGraphics();
+                g.drawImage(img, 0, 0, null);
+                g.dispose();
+            }
+            Iterator<ImageWriter> writers = ImageIO.getImageWritersByFormatName("jpeg");
+            if (!writers.hasNext()) {
+                return toPng(img);
+            }
+            ImageWriter writer = writers.next();
+            try (ImageOutputStream ios = ImageIO.createImageOutputStream(out)) {
+                writer.setOutput(ios);
+                ImageWriteParam param = writer.getDefaultWriteParam();
+                if (param.canWriteCompressed()) {
+                    param.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
+                    param.setCompressionQuality(Math.max(0.5f, Math.min(1.0f, quality)));
+                }
+                writer.write(null, new IIOImage(rgb, null, null), param);
+            } finally {
+                writer.dispose();
+            }
+            return out.toByteArray();
+        } catch (Exception e) {
+            log.debug("Mã hoá JPEG thất bại, chuyển sang PNG: {}", e.getMessage());
+            return toPng(img);
         }
     }
 

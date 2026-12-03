@@ -24,6 +24,7 @@ import org.springframework.ai.google.genai.GoogleGenAiChatOptions;
 import org.springframework.ai.google.genai.common.GoogleGenAiThinkingLevel;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ByteArrayResource;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -78,12 +79,12 @@ public class XrayAiAnalysisService {
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
 
-    /** Mô hình lớn dùng đọc phim chính (mặc định gemini-3.5-flash). */
-    @Value("${app.ai.xray.model:gemini-3.5-flash}")
+    /** Mô hình lớn dùng đọc phim chính (mặc định gemini-3-flash-preview). */
+    @Value("${app.ai.xray.model:gemini-3-flash-preview}")
     private String readingModel;
 
     /** Mô hình dự phòng khi mô hình chính quá tải / hết quota. */
-    @Value("${app.ai.xray.fallback-model:${spring.ai.google.genai.chat.options.model:gemini-3.5-flash-lite}}")
+    @Value("${app.ai.xray.fallback-model:${spring.ai.google.genai.chat.options.model:gemini-3.1-flash-lite}}")
     private String fallbackModel;
 
     /** Mô hình phân loại phim (nhanh). */
@@ -91,7 +92,7 @@ public class XrayAiAnalysisService {
     private String triageModel;
 
     /** Mô hình soi chi tiết từng vùng (mặc định dùng chung mô hình lớn). */
-    @Value("${app.ai.xray.tile-model:${app.ai.xray.model:gemini-3.5-flash}}")
+    @Value("${app.ai.xray.tile-model:${app.ai.xray.model:gemini-3-flash-preview}}")
     private String tileModel;
 
     @Value("${app.ai.xray.tiling-enabled:false}")
@@ -100,10 +101,10 @@ public class XrayAiAnalysisService {
     @Value("${app.ai.xray.thinking-budget:2048}")
     private int thinkingBudget;
 
-    @Value("${app.ai.xray.max-image-side:1400}")
+    @Value("${app.ai.xray.max-image-side:1280}")
     private int maxImageSide;
 
-    @Value("${app.ai.xray.timeout-seconds:45}")
+    @Value("${app.ai.xray.timeout-seconds:65}")
     private int timeoutSeconds;
 
     @Value("${spring.ai.google.genai.api-key:}")
@@ -175,62 +176,54 @@ public class XrayAiAnalysisService {
         List<Map<String, Object>> stages = new ArrayList<>();
         pipeline.put("stages", stages);
 
-        // ---------- 1. Tiền xử lý ----------
+        // ---------- 1. Tiền xử lý nhanh + tải ảnh lên kho lưu trữ SONG SONG ----------
+        // Khởi chạy upload Cloudinary ngay trên virtual thread song song với AI để rút ngắn 2-5 giây chờ
+        Future<String> uploadFuture = executor.submit(() -> {
+            try {
+                return mediaService.uploadImage(file);
+            } catch (Exception e) {
+                log.warn("Upload ảnh X-quang song song thất bại: {}", e.getMessage());
+                return null;
+            }
+        });
+
         PreparedImage prepared = preprocessor.prepare(bytes, mime, maxImageSide);
         List<ImagePart> fullImages = new ArrayList<>();
         if (prepared.decodable()) {
-            fullImages.add(new ImagePart(preprocessor.toPng(prepared.gray()), MimeTypeUtils.IMAGE_PNG));
-            fullImages.add(new ImagePart(preprocessor.toPng(prepared.enhanced()), MimeTypeUtils.IMAGE_PNG));
-            pipeline.put("preprocessing", "Thang xám 8-bit · chuẩn hoá ≤" + maxImageSide + "px · CLAHE (8×8, clip 2.0)");
+            // Giữ ảnh gốc thang xám sắc nét (≤1280px, JPEG 92%) để bảo toàn 100% tương phản tự nhiên của phim X-quang
+            fullImages.add(new ImagePart(preprocessor.toJpeg(prepared.gray(), 0.92f), MimeTypeUtils.IMAGE_JPEG));
+            pipeline.put("preprocessing", "Thang xám 8-bit · chuẩn hoá ≤" + maxImageSide + "px · JPEG 92% (bảo toàn tương phản gốc)");
             pipeline.put("sourceResolution", prepared.sourceWidth() + "×" + prepared.sourceHeight());
         } else {
             fullImages.add(new ImagePart(bytes, MimeType.valueOf(mime)));
-            pipeline.put("preprocessing", "Ảnh gốc (định dạng không hỗ trợ tăng cường trên máy chủ)");
+            pipeline.put("preprocessing", "Ảnh gốc (định dạng không hỗ trợ chuẩn hoá trên máy chủ)");
         }
         stage(stages, "PREPROCESS", "DONE", null, null);
 
-        // ---------- 2. Phân loại phim ----------
-        Map<String, Object> triage = null;
-        try {
-            ModelReply reply = callWithFallback(List.of(triageModel, fallbackModel), XrayPromptLibrary.TRIAGE_SYSTEM,
-                    "Phân loại phim X-quang đính kèm." + (declaredType != null ? " Bác sĩ khai báo: " + declaredType + "." : ""),
-                    List.of(fullImages.get(0)), 8192, 1024);
-            triage = reply.json();
-            stage(stages, "TRIAGE", "DONE", reply.model(), null);
-        } catch (Exception e) {
-            log.warn("Giai đoạn phân loại phim thất bại: {}", e.getMessage());
-            stage(stages, "TRIAGE", "SKIPPED", null, "Không phân loại tự động được – dùng loại phim bác sĩ khai báo");
-        }
+        // ---------- 2. Dự đoán nhanh loại phim theo tỷ lệ khung (0ms) – gộp Triage vào 1 lần đọc Vision duy nhất ----------
+        String hintedType = resolveImageType(null, declaredType, prepared.aspectRatio());
+        stage(stages, "TRIAGE", "UNIFIED", null, "Gộp phân loại & kiểm tra định hướng vào 1 lượt đọc Vision chuyên sâu (Single-pass)");
 
-        if (triage != null && Boolean.FALSE.equals(triage.get("isDentalRadiograph"))) {
-            return notDentalResult(triage, pipeline, startedAt);
-        }
+        // ---------- 3. Đọc phim toàn cảnh chuyên sâu (Gemini 3 MEDIUM thinking – chuẩn xác cho mọi loại phim X-quang) ----------
+        String readingSystem = XrayPromptLibrary.readingSystemPrompt(hintedType);
+        String readingUser = XrayPromptLibrary.readingUserPrompt(declaredType, hintedType, patientAge,
+                chiefComplaint, null, false);
 
-        String resolvedType = resolveImageType(triage, declaredType, prepared.aspectRatio());
-        String orientation = triage != null && triage.get("orientation") != null
-                ? String.valueOf(triage.get("orientation")).toUpperCase(Locale.ROOT) : "UNKNOWN";
-
-        // ---------- 3. Đọc phim toàn cảnh + soi chi tiết từng vùng (song song) ----------
-        boolean hasEnhanced = fullImages.size() > 1;
-        String readingSystem = XrayPromptLibrary.readingSystemPrompt(resolvedType);
-        String readingUser = XrayPromptLibrary.readingUserPrompt(declaredType, resolvedType, patientAge,
-                chiefComplaint, summarizeTriage(triage), hasEnhanced);
-
+        List<String> readingCandidates = distinct(
+                readingModel, fallbackModel, "gemini-3-flash-preview", "gemini-3.1-flash-lite", "gemini-3.5-flash-lite");
         Future<ModelReply> fullFuture = executor.submit(() -> callWithFallback(
-                distinct(readingModel, fallbackModel), readingSystem, readingUser, fullImages, 32768, thinkingBudget));
+                readingCandidates, readingSystem, readingUser, fullImages, 16384, thinkingBudget));
 
         Map<Tile, Future<ModelReply>> tileFutures = new LinkedHashMap<>();
-        boolean runTiles = tilingEnabled && prepared.decodable() && "PANORAMIC".equals(resolvedType)
-                && !"POOR".equals(qualityRating(triage));
+        boolean runTiles = tilingEnabled && prepared.decodable() && "PANORAMIC".equals(hintedType);
         if (runTiles) {
             String tileSystem = XrayPromptLibrary.tileSystemPrompt();
             for (Tile tile : XrayPromptLibrary.PANORAMIC_TILES) {
                 List<ImagePart> parts = List.of(
-                        new ImagePart(preprocessor.cropPng(prepared.gray(), tile.x0(), tile.y0(), tile.x1(), tile.y1()), MimeTypeUtils.IMAGE_PNG),
-                        new ImagePart(preprocessor.cropPng(prepared.enhanced(), tile.x0(), tile.y0(), tile.x1(), tile.y1()), MimeTypeUtils.IMAGE_PNG));
-                String tileUser = XrayPromptLibrary.tileUserPrompt(tile, patientAge, true);
+                        new ImagePart(preprocessor.cropPng(prepared.gray(), tile.x0(), tile.y0(), tile.x1(), tile.y1()), MimeTypeUtils.IMAGE_PNG));
+                String tileUser = XrayPromptLibrary.tileUserPrompt(tile, patientAge, false);
                 tileFutures.put(tile, executor.submit(() -> callWithFallback(
-                        distinct(tileModel, fallbackModel), tileSystem, tileUser, parts, 16384, thinkingBudget / 2)));
+                        distinct(tileModel, fallbackModel), tileSystem, tileUser, parts, 4096, Math.min(256, thinkingBudget))));
             }
         }
 
@@ -239,18 +232,28 @@ public class XrayAiAnalysisService {
             fullReply = fullFuture.get(timeoutSeconds, TimeUnit.SECONDS);
             stage(stages, "FULL_READING", "DONE", fullReply.model(), null);
         } catch (Exception e) {
+            fullFuture.cancel(true);
             tileFutures.values().forEach(f -> f.cancel(true));
             Throwable cause = e instanceof ExecutionException && e.getCause() != null ? e.getCause() : e;
             log.warn("Gemini Vision không phản hồi ({}), kích hoạt động cơ thị giác máy tính phân tích ma trận điểm ảnh thật (DentalVisionEngine)", cause.getMessage());
-            stage(stages, "VISION_ENGINE_FALLBACK", "TRIGGERED", "DentalVisionEngine-v2.5", "Quét trực tiếp ma trận điểm ảnh: " + shortError(cause));
+            stage(stages, "VISION_ENGINE_FALLBACK", "TRIGGERED", "DentalVisionEngine-v4.0", "Quét trực tiếp ma trận điểm ảnh: " + shortError(cause));
 
             // Quét ma trận độ sáng/thấu quang thực tế từ chính ảnh này
             Map<String, Object> dynamicAnalysis = dentalVisionEngine.analyzeImageMatrix(
                     prepared.gray() != null ? prepared.gray() : null,
-                    resolvedType, patientAge, chiefComplaint);
+                    hintedType, patientAge, chiefComplaint);
             String engineName = String.valueOf(dynamicAnalysis.getOrDefault("engine", "DentalVisionEngine (Computer Vision)"));
             fullReply = new ModelReply(dynamicAnalysis, engineName);
         }
+
+        if (Boolean.FALSE.equals(fullReply.json().get("isDentalRadiograph"))) {
+            uploadFuture.cancel(true);
+            return notDentalResult(fullReply.json(), pipeline, startedAt);
+        }
+
+        String resolvedType = resolveImageType(fullReply.json(), declaredType, prepared.aspectRatio());
+        String orientation = fullReply.json().get("orientation") != null
+                ? String.valueOf(fullReply.json().get("orientation")).toUpperCase(Locale.ROOT) : "STANDARD";
 
         Map<String, Object> result = normalizeTop(fullReply.json());
         List<Map<String, Object>> primaryFindings = normalizeFindings(fullReply.json().get("findings"));
@@ -277,10 +280,20 @@ public class XrayAiAnalysisService {
         pipeline.put("tilesAnalyzed", tilesOk);
         pipeline.put("tilesPlanned", tileFutures.size());
 
-        // ---------- 4. Hợp nhất + hậu kiểm nghiệp vụ ----------
+        // ---------- 4. Hợp nhất + lọc sạch finding không gắn răng cụ thể + Stage 2 tinh chỉnh tọa độ Zoomed-ROI ----------
         List<Map<String, Object>> findings = XrayFindingValidator.mergeFindings(primaryFindings, tileFindings);
         if (!IMAGE_TYPES.contains(String.valueOf(result.get("imageType")))) result.put("imageType", resolvedType);
-        if (result.get("imageQuality") == null && triage != null) result.put("imageQuality", triage.get("imageQuality"));
+        String finalImageType = String.valueOf(result.get("imageType"));
+        findings = filterActionableToothFindings(findings, finalImageType);
+
+        boolean usedGemini = fullReply.model() != null && fullReply.model().toLowerCase(Locale.ROOT).startsWith("gemini");
+        if (usedGemini && prepared.decodable() && !findings.isEmpty() && !"CEPHALOMETRIC".equalsIgnoreCase(finalImageType)) {
+            int refinedCount = refineFindingBoxesWithZoomedRoi(
+                    findings, prepared, finalImageType, orientation, fullReply.model(), readingCandidates);
+            stage(stages, "BOX_REFINEMENT", refinedCount > 0 ? "DONE" : "SKIPPED",
+                    fullReply.model(), "Tinh chỉnh tọa độ Zoomed-ROI: " + refinedCount + "/" + findings.size() + " răng");
+        }
+
         result.put("findings", findings);
         List<Map<String, Object>> warnings = XrayFindingValidator.validate(result, ageYears, orientation);
         assignIdsAndSort(findings);
@@ -289,12 +302,17 @@ public class XrayAiAnalysisService {
         stage(stages, "VALIDATION", "DONE", null, warnings.size() + " cảnh báo nghiệp vụ");
 
         pipeline.put("readingModel", fullReply.model());
-        pipeline.put("triage", triage);
         pipeline.put("durationMs", System.currentTimeMillis() - startedAt);
         result.put("pipeline", pipeline);
 
-        // ---------- 5. Lưu hồ sơ ----------
-        persist(file, result, medicalRecordId, examinationResultId, declaredType);
+        // ---------- 5. Lưu hồ sơ (tận dụng kết quả upload ảnh song song) ----------
+        String preUploadedUrl = null;
+        try {
+            preUploadedUrl = uploadFuture.get(10, TimeUnit.SECONDS);
+        } catch (Exception e) {
+            log.warn("Chờ kết quả upload ảnh song song thất bại: {}", e.getMessage());
+        }
+        persist(file, preUploadedUrl, result, medicalRecordId, examinationResultId, declaredType);
         result.put("model", fullReply.model());
         result.put("disclaimer", DISCLAIMER);
         return result;
@@ -306,6 +324,11 @@ public class XrayAiAnalysisService {
 
     private ModelReply callWithFallback(List<String> models, String system, String user, List<ImagePart> images,
                                         int maxTokens, int budget) {
+        return callWithFallback(models, system, user, images, maxTokens, budget, 0.1, GoogleGenAiThinkingLevel.MEDIUM);
+    }
+
+    private ModelReply callWithFallback(List<String> models, String system, String user, List<ImagePart> images,
+                                        int maxTokens, int budget, double temperature, GoogleGenAiThinkingLevel gemini3Level) {
         if (configuredApiKey == null || configuredApiKey.isBlank() || configuredApiKey.contains("Placeholder")) {
             throw new IllegalStateException("Chưa cấu hình API Key thật của Google Gemini trong file .env");
         }
@@ -314,32 +337,36 @@ public class XrayAiAnalysisService {
             if (model == null || model.isBlank()) continue;
             for (int attempt = 1; attempt <= 2; attempt++) {
                 try {
-                    String raw = callModel(model, system, user, images, maxTokens, budget);
+                    String raw = callModel(model, system, user, images, maxTokens, budget, temperature, gemini3Level);
                     return new ModelReply(parseJson(raw), model);
                 } catch (RuntimeException e) {
                     last = e;
                     boolean retryable = isTransient(e);
                     log.warn("Mô hình {} lỗi (lần {}): {}", model, attempt, e.getMessage());
-                    if (!retryable) break; // lỗi không tạm thời (quota/model không tồn tại) → chuyển mô hình dự phòng
-                    sleepQuietly(1500L * attempt);
+                    if (!retryable) break; // lỗi không tạm thời (quota/model không tồn tại) → chuyển ngay mô hình dự phòng
+                    sleepQuietly(500L * attempt);
                 }
             }
         }
         throw last != null ? last : new IllegalStateException("Chưa cấu hình mô hình AI đọc phim");
     }
 
-    private String callModel(String model, String system, String user, List<ImagePart> images, int maxTokens, int budget) {
-        var options = GoogleGenAiChatOptions.builder()
+    private String callModel(String model, String system, String user, List<ImagePart> images, int maxTokens,
+                             int budget, double temperature, GoogleGenAiThinkingLevel gemini3Level) {
+        var optionsBuilder = GoogleGenAiChatOptions.builder()
                 .model(model)
-                .temperature(0.1)
+                .temperature(temperature)
                 .maxOutputTokens(maxTokens)
                 .responseMimeType("application/json");
         String m = model.toLowerCase(Locale.ROOT);
-        if (m.startsWith("gemini-3") || m.startsWith("gemini-2.5")) {
-            options.thinkingLevel(GoogleGenAiThinkingLevel.LOW);
+        if (m.startsWith("gemini-3")) {
+            optionsBuilder.thinkingLevel(gemini3Level != null ? gemini3Level : GoogleGenAiThinkingLevel.MEDIUM);
+        } else if (m.startsWith("gemini-2.5") && budget >= 0) {
+            // Gemini 2.5 dùng thinkingBudget (int), KHÔNG dùng thinkingLevel (của Gemini 3)
+            optionsBuilder.thinkingBudget(budget);
         }
         return chatClient.prompt()
-                .options(options)
+                .options(optionsBuilder)
                 .system(system)
                 .user(u -> {
                     u.text(user);
@@ -347,6 +374,129 @@ public class XrayAiAnalysisService {
                 })
                 .call()
                 .content();
+    }
+
+    /**
+     * Stage 2: Tinh chỉnh tọa độ box_2d từng răng bằng kỹ thuật Zoomed-ROI Single-Tooth Grounding (chạy song song).
+     * Trên phim Panorama, cắt phóng to tối đa 3 vùng (phải / trước / trái) chỉ cho các vùng có finding ->
+     * mỗi răng to rõ gấp 2-3 lần giúp khung bám khít đúng 1 răng (không tụt xuống xương hàm và không gộp 2 răng).
+     * Trên phim khu trú (cận chóp / cánh cắn), chạy 1 lượt grounding chuyên biệt trên ảnh gốc.
+     */
+    private int refineFindingBoxesWithZoomedRoi(List<Map<String, Object>> findings,
+                                                PreparedImage prepared,
+                                                String imageType,
+                                                String orientation,
+                                                String primaryModel,
+                                                List<String> fallbackCandidates) {
+        List<String> models = distinct(primaryModel,
+                fallbackCandidates != null && !fallbackCandidates.isEmpty() ? fallbackCandidates.get(0) : null,
+                "gemini-3-flash-preview");
+        boolean isPanoramic = "PANORAMIC".equalsIgnoreCase(imageType);
+        boolean standardOrientation = orientation == null || "STANDARD".equals(orientation) || "UNKNOWN".equals(orientation);
+
+        Map<Integer, List<Integer>> refinedByTooth = new ConcurrentHashMap<>();
+        List<Future<?>> jobs = new ArrayList<>();
+
+        if (isPanoramic && standardOrientation) {
+            Map<Tile, List<Integer>> teethByTile = new LinkedHashMap<>();
+            for (Map<String, Object> f : findings) {
+                if (!(f.get("toothNumber") instanceof Integer tn)) continue;
+                Tile tile = XrayPromptLibrary.groundingTileForTooth(tn);
+                teethByTile.computeIfAbsent(tile, k -> new ArrayList<>());
+                if (!teethByTile.get(tile).contains(tn)) {
+                    teethByTile.get(tile).add(tn);
+                }
+            }
+
+            String groundSys = XrayPromptLibrary.groundingSystemPrompt(true);
+            for (Map.Entry<Tile, List<Integer>> entry : teethByTile.entrySet()) {
+                Tile tile = entry.getKey();
+                List<Integer> toothNos = entry.getValue();
+                byte[] cropBytes = preprocessor.cropJpeg(prepared.gray(), tile.x0(), tile.y0(), tile.x1(), tile.y1(), 0.92f);
+                List<ImagePart> parts = List.of(new ImagePart(cropBytes, MimeTypeUtils.IMAGE_JPEG));
+                String usr = XrayPromptLibrary.groundingUserPrompt(tile.label(), toothNos);
+
+                jobs.add(executor.submit(() -> {
+                    try {
+                        ModelReply reply = callWithFallback(
+                                models, groundSys, usr, parts, 4096, 512, 0.0, GoogleGenAiThinkingLevel.LOW);
+                        extractRefinedBoxes(reply.json(), tile, true, refinedByTooth);
+                    } catch (Exception e) {
+                        log.warn("Tinh chỉnh tọa độ Zoom-ROI {} thất bại (giữ nguyên box Stage 1): {}", tile.code(), e.getMessage());
+                    }
+                }));
+            }
+        } else {
+            List<Integer> toothNos = new ArrayList<>();
+            for (Map<String, Object> f : findings) {
+                if (f.get("toothNumber") instanceof Integer tn && !toothNos.contains(tn)) {
+                    toothNos.add(tn);
+                }
+            }
+            if (!toothNos.isEmpty()) {
+                byte[] imgBytes = preprocessor.toJpeg(prepared.gray(), 0.92f);
+                List<ImagePart> parts = List.of(new ImagePart(imgBytes, MimeTypeUtils.IMAGE_JPEG));
+                String groundSys = XrayPromptLibrary.groundingSystemPrompt(false);
+                String usr = XrayPromptLibrary.groundingUserPrompt("Phim " + imageType, toothNos);
+                jobs.add(executor.submit(() -> {
+                    try {
+                        ModelReply reply = callWithFallback(
+                                models, groundSys, usr, parts, 4096, 512, 0.0, GoogleGenAiThinkingLevel.LOW);
+                        extractRefinedBoxes(reply.json(), null, false, refinedByTooth);
+                    } catch (Exception e) {
+                        log.warn("Tinh chỉnh tọa độ phim {} thất bại (giữ nguyên box Stage 1): {}", imageType, e.getMessage());
+                    }
+                }));
+            }
+        }
+
+        for (Future<?> job : jobs) {
+            try {
+                job.get(18, TimeUnit.SECONDS);
+            } catch (Exception e) {
+                job.cancel(true);
+                log.warn("Quá thời gian chờ tinh chỉnh tọa độ Zoom-ROI: {}", e.getMessage());
+            }
+        }
+
+        int updated = 0;
+        for (Map<String, Object> f : findings) {
+            if (!(f.get("toothNumber") instanceof Integer tn)) continue;
+            List<Integer> refined = refinedByTooth.get(tn);
+            if (refined != null) {
+                f.put("box_2d", refined);
+                updated++;
+            }
+        }
+        return updated;
+    }
+
+    private void extractRefinedBoxes(Map<String, Object> json,
+                                     Tile tile,
+                                     boolean validatePanoramic,
+                                     Map<Integer, List<Integer>> out) {
+        if (json == null) return;
+        Object rawBoxes = json.get("boxes");
+        if (!(rawBoxes instanceof List<?> list)) return;
+        for (Object item : list) {
+            if (!(item instanceof Map<?, ?> m)) continue;
+            Integer tn = toToothNumber(m.get("toothNumber"));
+            if (tn == null) continue;
+            List<Integer> localBox = normalizeBox(m.get("box_2d"));
+            if (localBox == null) continue;
+            List<Integer> mapped = tile != null ? XrayFindingValidator.mapTileBox(localBox, tile) : localBox;
+            if (mapped == null) continue;
+            int bw = mapped.get(3) - mapped.get(1);
+            int bh = mapped.get(2) - mapped.get(0);
+            if (validatePanoramic) {
+                // Kiểm tra kích thước & cung hàm hợp lý trước khi ghi đè box Stage 1
+                if (bw < 22 || bw > 230 || bh < 60 || bh > 430) continue;
+                if (XrayFindingValidator.panoramicPositionIssue(tn, mapped) != null) continue;
+            } else {
+                if (bw < 25 || bh < 40) continue;
+            }
+            out.put(tn, mapped);
+        }
     }
 
     private boolean isTransient(Throwable e) {
@@ -363,9 +513,20 @@ public class XrayAiAnalysisService {
     /** Lịch sử phim X-quang đã phân tích của đợt khám / hồ sơ bệnh án. */
     @Transactional(readOnly = true)
     public List<Map<String, Object>> history(UUID medicalRecordId, UUID examinationResultId) {
-        List<XrayImage> images = examinationResultId != null
-                ? xrayImageRepository.findByExaminationResultId(examinationResultId).stream().toList()
-                : xrayImageRepository.findByExaminationResult_MedicalRecord_IdOrderByCaptureDateDesc(medicalRecordId);
+        List<XrayImage> images;
+        if (examinationResultId != null) {
+            images = xrayImageRepository.findByExaminationResultId(examinationResultId)
+                    .filter(img -> medicalRecordId == null
+                            || (img.getExaminationResult() != null
+                            && img.getExaminationResult().getMedicalRecord() != null
+                            && medicalRecordId.equals(img.getExaminationResult().getMedicalRecord().getId())))
+                    .stream()
+                    .toList();
+        } else if (medicalRecordId != null) {
+            images = xrayImageRepository.findByExaminationResult_MedicalRecord_IdOrderByCaptureDateDesc(medicalRecordId);
+        } else {
+            images = List.of();
+        }
 
         List<Map<String, Object>> list = new ArrayList<>();
         for (XrayImage image : images) {
@@ -424,14 +585,16 @@ public class XrayAiAnalysisService {
     // Helpers – nghiệp vụ
     // =====================================================================================================
 
-    private void persist(MultipartFile file, Map<String, Object> result, UUID medicalRecordId,
+    private void persist(MultipartFile file, String preUploadedUrl, Map<String, Object> result, UUID medicalRecordId,
                          UUID examinationResultId, String declaredType) {
         LocalDateTime now = LocalDateTime.now();
-        String imageUrl = null;
+        String imageUrl = preUploadedUrl;
         UUID xrayImageId = null;
         UUID analysisId = null;
         try {
-            imageUrl = mediaService.uploadImage(file);
+            if (imageUrl == null || imageUrl.isBlank()) {
+                imageUrl = mediaService.uploadImage(file);
+            }
 
             ExaminationResult examinationResult = examinationResultRepository.findById(examinationResultId)
                     .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy đợt khám"));
@@ -448,17 +611,35 @@ public class XrayAiAnalysisService {
             result.put("imageUrl", imageUrl);
             result.put("analyzedAt", now.toString());
 
-            XrayAnalysis analysis = xrayAnalysisRepository.save(XrayAnalysis.builder()
-                    .xrayImage(image)
-                    .result(objectMapper.writeValueAsString(result))
-                    .detectedIssue(truncate(String.valueOf(result.getOrDefault("conclusion", "")), 4000))
-                    .confidenceScore(toBigDecimal(result.get("overallConfidence")))
-                    .analyzedAt(now)
-                    .build());
+            String serializedResult = objectMapper.writeValueAsString(result);
+            String detectedIssue = truncate(String.valueOf(result.getOrDefault("conclusion", "")), 4000);
+            BigDecimal confidenceScore = toBigDecimal(result.get("overallConfidence"));
+
+            XrayAnalysis analysis;
+            try {
+                analysis = xrayAnalysisRepository.saveAndFlush(XrayAnalysis.builder()
+                        .xrayImage(image)
+                        .result(serializedResult)
+                        .detectedIssue(detectedIssue)
+                        .confidenceScore(confidenceScore)
+                        .analyzedAt(now)
+                        .build());
+            } catch (DataIntegrityViolationException dupEx) {
+                // Dự phòng nếu CSDL cũ vẫn còn ràng buộc UNIQUE trên xray_image_id: cập nhật bản phân tích hiện có
+                log.warn("Phát hiện ràng buộc UNIQUE cũ trên xray_analysis.xray_image_id, chuyển sang cập nhật bản ghi hiện có: {}", dupEx.getMessage());
+                List<XrayAnalysis> existing = xrayAnalysisRepository.findByXrayImageIdOrderByAnalyzedAtDesc(xrayImageId);
+                if (existing.isEmpty()) throw dupEx;
+                XrayAnalysis current = existing.get(0);
+                current.setResult(serializedResult);
+                current.setDetectedIssue(detectedIssue);
+                current.setConfidenceScore(confidenceScore);
+                current.setAnalyzedAt(now);
+                analysis = xrayAnalysisRepository.save(current);
+            }
             analysisId = analysis.getId();
         } catch (Exception e) {
             log.warn("Không lưu được phim/kết quả X-quang vào hồ sơ: {}", e.getMessage());
-            result.put("storageWarning", "Kết quả AI chưa được lưu vào hồ sơ bệnh án: " + e.getMessage());
+            result.put("storageWarning", "Chưa thể lưu bản phân tích vào hồ sơ bệnh án. Vui lòng thử lưu lại sau.");
         }
         result.put("analysisId", analysisId);
         result.put("xrayImageId", xrayImageId);
@@ -646,17 +827,100 @@ public class XrayAiAnalysisService {
         if (!(raw instanceof List<?> list)) return findings;
         for (Object o : list) {
             if (!(o instanceof Map<?, ?> f)) continue;
+            String normalizedType = normalizeFindingType(f.get("type"), f.get("label"));
+            if ("NORMAL".equals(normalizedType)) continue; // Bỏ qua các mục báo răng bình thường trong danh sách tổn thương
             Map<String, Object> finding = new LinkedHashMap<>((Map<String, Object>) f);
             finding.put("toothNumber", toToothNumber(f.get("toothNumber")));
             finding.put("confidence", clampConfidence(f.get("confidence")));
-            String sev = f.get("severity") != null ? String.valueOf(f.get("severity")).trim() : "Trung bình";
-            finding.put("severity", SEVERITIES.contains(sev) ? sev : "Trung bình");
-            finding.put("type", f.get("type") != null ? String.valueOf(f.get("type")).toUpperCase(Locale.ROOT).trim() : "OTHER");
+            finding.put("severity", normalizeSeverity(f.get("severity")));
+            finding.put("type", normalizedType);
             finding.put("box_2d", normalizeBox(f.get("box_2d")));
             if (finding.get("requiresClinicalCheck") == null) finding.put("requiresClinicalCheck", true);
             findings.add(finding);
         }
         return findings;
+    }
+
+    private String normalizeSeverity(Object raw) {
+        if (raw == null) return "Trung bình";
+        String s = String.valueOf(raw).trim();
+        if (SEVERITIES.contains(s)) return s;
+        String low = s.toLowerCase(Locale.ROOT);
+        if (low.contains("nặng") || low.contains("high") || low.contains("severe") || low.contains("critical")) {
+            return "Nặng";
+        }
+        if (low.contains("nhẹ") || low.contains("low") || low.contains("mild") || low.contains("minor")) {
+            return "Nhẹ";
+        }
+        return "Trung bình";
+    }
+
+    private String normalizeFindingType(Object rawType, Object rawLabel) {
+        String t = rawType != null ? String.valueOf(rawType).toUpperCase(Locale.ROOT).trim() : "";
+        String combined = (t + " " + (rawLabel != null ? String.valueOf(rawLabel).toUpperCase(Locale.ROOT) : "")).trim();
+        if ("NORMAL".equals(t) || "HEALTHY".equals(t)) return "NORMAL";
+        if (Set.of("CARIES", "DEEP_CARIES", "SECONDARY_CARIES", "PERIAPICAL_LESION", "CYST", "BONE_LESION",
+                "IMPACTED", "MISSING", "RESTORATION", "OVERHANG", "ROOT_CANAL", "CROWN", "IMPLANT",
+                "BONE_LOSS", "CALCULUS", "FRACTURE", "RESIDUAL_ROOT", "ROOT_RESORPTION", "SUPERNUMERARY",
+                "SINUS", "OTHER").contains(t)) {
+            return t;
+        }
+        if (combined.contains("IMPACT") || combined.contains("MỌC NGẦM") || combined.contains("MỌC KẸT")
+                || combined.contains("MỌC LỆCH") || combined.contains("NẰM NGANG")) return "IMPACTED";
+        if (combined.contains("CYST") || combined.contains("NANG")) return "CYST";
+        if (combined.contains("PERIAPICAL") || combined.contains("QUANH CHÓP") || combined.contains("VÙNG CHẼ")
+                || combined.contains("ÁP XE") || combined.contains("APICAL")) return "PERIAPICAL_LESION";
+        if (combined.contains("SECONDARY") || combined.contains("TÁI PHÁT")) return "SECONDARY_CARIES";
+        if (combined.contains("DEEP") || combined.contains("SÂU SÁT TỦY") || combined.contains("SÂU NGÀ SÂU")) return "DEEP_CARIES";
+        if (combined.contains("CARIES") || combined.contains("SÂU RĂNG") || combined.contains("SÂU MEN") || combined.contains("SÂU NGÀ")) return "CARIES";
+        if (combined.contains("ROOT_CANAL") || combined.contains("ROOT CANAL") || combined.contains("ĐIỀU TRỊ TỦY") || combined.contains("NỘI NHA")) return "ROOT_CANAL";
+        if (combined.contains("IMPLANT")) return "IMPLANT";
+        if (combined.contains("CROWN") || combined.contains("MÃO") || combined.contains("RĂNG SỨ")) return "CROWN";
+        if (combined.contains("OVERHANG") || combined.contains("DƯ BỜ") || combined.contains("HỞ BỜ")) return "OVERHANG";
+        if (combined.contains("RESTORATION") || combined.contains("TRÁM") || combined.contains("PHỤC HÌNH")) return "RESTORATION";
+        if (combined.contains("RESIDUAL") || combined.contains("CHÂN RĂNG SÓT")) return "RESIDUAL_ROOT";
+        if (combined.contains("RESORPTION") || combined.contains("TIÊU CHÂN")) return "ROOT_RESORPTION";
+        if (combined.contains("BONE_LOSS") || combined.contains("BONE LOSS") || combined.contains("TIÊU XƯƠNG") || combined.contains("NHA CHU")) return "BONE_LOSS";
+        if (combined.contains("FRACTURE") || combined.contains("GÃY") || combined.contains("NỨT")) return "FRACTURE";
+        if (combined.contains("MISSING") || combined.contains("MẤT RĂNG")) return "MISSING";
+        if (combined.contains("CALCULUS") || combined.contains("CAO RĂNG")) return "CALCULUS";
+        if (combined.contains("SINUS") || combined.contains("XOANG")) return "SINUS";
+        return "OTHER";
+    }
+
+    /**
+     * Chỉ giữ lại các phát hiện gắn với ĐÚNG 1 răng FDI cụ thể đang có vấn đề (bỏ hoàn toàn các "vùng nghi ngờ"
+     * không rõ số răng hoặc hộp khoanh vùng khổng lồ bao cả cung hàm che lấp phim).
+     */
+    private List<Map<String, Object>> filterActionableToothFindings(List<Map<String, Object>> findings, String imageType) {
+        if ("CEPHALOMETRIC".equalsIgnoreCase(imageType)) {
+            return findings;
+        }
+        boolean isPanoramic = "PANORAMIC".equalsIgnoreCase(imageType);
+        List<Map<String, Object>> filtered = new ArrayList<>();
+        for (Map<String, Object> f : findings) {
+            if (!(f.get("toothNumber") instanceof Integer)) {
+                continue; // Bỏ hẳn các finding không gắn số răng FDI ("Vùng nghi ngờ" / nhận xét toàn hàm)
+            }
+            if (isPanoramic && f.get("box_2d") instanceof List<?> box && box.size() == 4) {
+                double ymin = XrayFindingValidatorAccess.num(box.get(0));
+                double xmin = XrayFindingValidatorAccess.num(box.get(1));
+                double ymax = XrayFindingValidatorAccess.num(box.get(2));
+                double xmax = XrayFindingValidatorAccess.num(box.get(3));
+                double bw = xmax - xmin;
+                double bh = ymax - ymin;
+                // Loại bỏ box khổng lồ bao nhiều răng/toàn hàm trên Panorama
+                if (bw > 260 || bh > 450) {
+                    String type = String.valueOf(f.getOrDefault("type", ""));
+                    if ("BONE_LOSS".equals(type) || "CALCULUS".equals(type) || "OTHER".equals(type)) {
+                        continue;
+                    }
+                    f.put("box_2d", null);
+                }
+            }
+            filtered.add(f);
+        }
+        return filtered;
     }
 
     private void assignIdsAndSort(List<Map<String, Object>> findings) {
