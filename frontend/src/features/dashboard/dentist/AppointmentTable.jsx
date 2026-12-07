@@ -12,6 +12,7 @@ import {
   Calendar,
   Clock,
   CheckCircle2,
+  Loader2,
   X,
 } from 'lucide-react';
 
@@ -54,6 +55,7 @@ export default function AppointmentTable({
   activePatientInfo = null,
   onSelectPatient = () => { },
   actionLoadingId = null,
+  loadingActionIds = null,
   onCallIn = () => { },
   onStartTreatment = () => { },
   onOpenExamModal = () => { },
@@ -316,7 +318,9 @@ export default function AppointmentTable({
                   const todayFormatted = `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()}`;
                   const displayDate = formatDisplayDate(apt.appointmentDate || apt.appointmentTime || apt.date) || todayFormatted;
 
-                  const isExecuting = actionLoadingId === apt.id;
+                  const isExecuting =
+                    actionLoadingId === apt.id ||
+                    (loadingActionIds instanceof Set && loadingActionIds.has(apt.id));
                   const isConfirmed = apt.status === 'CONFIRMED' || apt.status === 'PENDING' || apt.status === 'not-arrived';
                   const isWaiting = apt.status === 'WAITING';
                   const isCalled = apt.status === 'CALLED';
@@ -417,9 +421,19 @@ export default function AppointmentTable({
                             type="button"
                             onClick={() => onCallIn(apt)}
                             disabled={isExecuting}
-                            className="inline-flex items-center gap-1 rounded-md bg-purple-50 px-2.5 py-1 text-xs font-bold text-purple-700 border border-purple-200 hover:bg-purple-100 hover:text-purple-800 transition-colors shadow-2xs cursor-pointer"
+                            aria-busy={isExecuting}
+                            className="inline-flex items-center gap-1 rounded-md bg-purple-50 px-2.5 py-1 text-xs font-bold text-purple-700 border border-purple-200 hover:bg-purple-100 hover:text-purple-800 transition-colors shadow-2xs cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed disabled:hover:bg-purple-50"
                           >
-                            <PhoneCall size={12} /> Gọi vào
+                            {isExecuting ? (
+                              <>
+                                <Loader2 size={12} className="animate-spin" />
+                                <span>Đang xử lý...</span>
+                              </>
+                            ) : (
+                              <>
+                                <PhoneCall size={12} /> Gọi vào
+                              </>
+                            )}
                           </button>
                         )}
 
@@ -428,9 +442,19 @@ export default function AppointmentTable({
                             type="button"
                             onClick={() => onStartTreatment(apt)}
                             disabled={isExecuting}
-                            className="inline-flex items-center gap-1 rounded-md bg-teal-50 px-2.5 py-1 text-xs font-bold text-teal-700 border border-teal-200 hover:bg-teal-100 hover:text-teal-800 transition-colors shadow-2xs cursor-pointer"
+                            aria-busy={isExecuting}
+                            className="inline-flex items-center gap-1 rounded-md bg-teal-50 px-2.5 py-1 text-xs font-bold text-teal-700 border border-teal-200 hover:bg-teal-100 hover:text-teal-800 transition-colors shadow-2xs cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed disabled:hover:bg-teal-50"
                           >
-                            <Stethoscope size={12} /> Điều trị
+                            {isExecuting ? (
+                              <>
+                                <Loader2 size={12} className="animate-spin" />
+                                <span>Đang xử lý...</span>
+                              </>
+                            ) : (
+                              <>
+                                <Stethoscope size={12} /> Điều trị
+                              </>
+                            )}
                           </button>
                         )}
 
@@ -439,9 +463,19 @@ export default function AppointmentTable({
                             type="button"
                             onClick={() => onStatusChange(apt.id, 'COMPLETED')}
                             disabled={isExecuting}
-                            className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-700 border border-emerald-200 hover:bg-emerald-100 hover:text-emerald-800 transition-colors shadow-2xs cursor-pointer"
+                            aria-busy={isExecuting}
+                            className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-700 border border-emerald-200 hover:bg-emerald-100 hover:text-emerald-800 transition-colors shadow-2xs cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed disabled:hover:bg-emerald-50"
                           >
-                            <CheckCircle2 size={12} /> Hoàn tất
+                            {isExecuting ? (
+                              <>
+                                <Loader2 size={12} className="animate-spin" />
+                                <span>Đang xử lý...</span>
+                              </>
+                            ) : (
+                              <>
+                                <CheckCircle2 size={12} /> Hoàn tất
+                              </>
+                            )}
                           </button>
                         )}
 

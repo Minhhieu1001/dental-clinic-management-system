@@ -31,6 +31,7 @@ import PromotionFormModal from './action/PromotionFormModal'
 import PromotionDetailModal from './action/PromotionDetailModal'
 import PromotionExtendModal from './action/PromotionExtendModal'
 import PromotionDeleteModal from './action/PromotionDeleteModal'
+import Loading from '../../components/ui/Loading'
 
 const emptyForm = {
   title: '',
@@ -209,8 +210,11 @@ export default function Promotions() {
   const [categoryFilter, setCategoryFilter] = useState('all')
   const [discountFilter, setDiscountFilter] = useState('all')
 
+  const [loadError, setLoadError] = useState('')
+
   const loadData = async () => {
     setLoading(true)
+    setLoadError('')
     try {
       const [promotionRes, serviceList] = await Promise.all([
         api.get('/admin/promotions'),
@@ -219,7 +223,9 @@ export default function Promotions() {
       setPromotions(promotionRes.data || [])
       setServices(serviceList || [])
     } catch {
-      toast.error('Không thể tải danh sách chương trình ưu đãi.')
+      const msg = 'Không thể tải danh sách chương trình ưu đãi.'
+      setLoadError(msg)
+      toast.error(msg)
     } finally {
       setLoading(false)
     }
@@ -782,8 +788,10 @@ export default function Promotions() {
         </div>
 
         <button
+          type="button"
+          disabled={loading}
           onClick={openCreateModal}
-          className="inline-flex items-center justify-center gap-2 bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 text-white font-bold text-xs px-4.5 py-2.5 rounded-xl shadow-md shadow-teal-600/20 transition-all duration-200 active:scale-95 shrink-0 cursor-pointer"
+          className="inline-flex items-center justify-center gap-2 bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 text-white font-bold text-xs px-4.5 py-2.5 rounded-xl shadow-md shadow-teal-600/20 transition-all duration-200 active:scale-95 shrink-0 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
         >
           <Plus className="w-4 h-4" />
           <span>Tạo Ưu Đãi Mới</span>
@@ -794,12 +802,21 @@ export default function Promotions() {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
         {/* Total */}
         <div className="bg-white p-4.5 rounded-2xl border border-slate-200/80 shadow-xs hover:shadow-md hover:border-teal-200 transition-all duration-200 flex items-center justify-between group">
-          <div>
+          <div className="min-w-0 flex-1 pr-2">
             <p className="text-xs text-slate-500 font-medium">Tổng Ưu Đãi</p>
-            <p className="text-2xl font-bold text-slate-900 mt-0.5 tracking-tight">{stats.total}</p>
-            <p className="text-[10px] text-slate-400 font-medium mt-0.5">
-              <span className="text-violet-600 font-bold">{stats.vouchers}</span> Voucher · <span className="text-sky-600 font-bold">{stats.events}</span> Sự kiện
-            </p>
+            {loading ? (
+              <div className="mt-1.5 space-y-1.5 animate-pulse">
+                <div className="h-7 w-14 rounded-lg bg-slate-200/80" />
+                <div className="h-3 w-28 rounded bg-slate-100" />
+              </div>
+            ) : (
+              <>
+                <p className="text-2xl font-bold text-slate-900 mt-0.5 tracking-tight">{stats.total}</p>
+                <p className="text-[10px] text-slate-400 font-medium mt-0.5">
+                  <span className="text-violet-600 font-bold">{stats.vouchers}</span> Voucher · <span className="text-sky-600 font-bold">{stats.events}</span> Sự kiện
+                </p>
+              </>
+            )}
           </div>
           <div className="w-11 h-11 rounded-xl bg-teal-50 text-teal-700 border border-teal-100 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform duration-200">
             <Tag className="w-5 h-5" />
@@ -812,7 +829,11 @@ export default function Promotions() {
             <p className="text-xs text-slate-500 font-medium flex items-center gap-1.5">
               Đang Diễn Ra
             </p>
-            <p className="text-2xl font-bold text-emerald-700 mt-0.5 tracking-tight">{stats.active}</p>
+            {loading ? (
+              <div className="mt-1.5 h-7 w-12 rounded-lg bg-emerald-100/80 animate-pulse" />
+            ) : (
+              <p className="text-2xl font-bold text-emerald-700 mt-0.5 tracking-tight">{stats.active}</p>
+            )}
           </div>
           <div className="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-100 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform duration-200">
             <CheckCircle2 className="w-5 h-5" />
@@ -823,7 +844,11 @@ export default function Promotions() {
         <div className="bg-white p-4.5 rounded-2xl border border-slate-200/80 shadow-xs hover:shadow-md hover:border-amber-200 transition-all duration-200 flex items-center justify-between group">
           <div>
             <p className="text-xs text-slate-500 font-medium">Sắp Diễn Ra</p>
-            <p className="text-2xl font-bold text-amber-700 mt-0.5 tracking-tight">{stats.upcoming}</p>
+            {loading ? (
+              <div className="mt-1.5 h-7 w-12 rounded-lg bg-amber-100/80 animate-pulse" />
+            ) : (
+              <p className="text-2xl font-bold text-amber-700 mt-0.5 tracking-tight">{stats.upcoming}</p>
+            )}
           </div>
           <div className="w-11 h-11 rounded-xl bg-amber-50 text-amber-700 border border-amber-100 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform duration-200">
             <Clock className="w-5 h-5" />
@@ -834,9 +859,13 @@ export default function Promotions() {
         <div className="bg-white p-4.5 rounded-2xl border border-slate-200/80 shadow-xs hover:shadow-md hover:border-teal-200 transition-all duration-200 flex items-center justify-between group">
           <div>
             <p className="text-xs text-slate-500 font-medium">Dịch Vụ Áp Dụng</p>
-            <p className="text-2xl font-bold text-teal-800 mt-0.5 tracking-tight">
-              {stats.activeServicesCount}
-            </p>
+            {loading ? (
+              <div className="mt-1.5 h-7 w-12 rounded-lg bg-teal-100/80 animate-pulse" />
+            ) : (
+              <p className="text-2xl font-bold text-teal-800 mt-0.5 tracking-tight">
+                {stats.activeServicesCount}
+              </p>
+            )}
           </div>
           <div className="w-11 h-11 rounded-xl bg-teal-50 text-teal-700 border border-teal-100 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform duration-200">
             <Layers className="w-5 h-5" />
@@ -862,7 +891,27 @@ export default function Promotions() {
           </div>
 
           <div className="flex-1 my-1 max-h-[240px] overflow-y-auto space-y-2.5 pr-1 py-1">
-            {stats.categoryDistribution.length ? (
+            {loading ? (
+              <div className="space-y-3 py-1 animate-pulse">
+                {[78, 56, 38].map((w, idx) => (
+                  <div key={idx} className="rounded-xl p-2 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <span className="h-2 w-2 rounded-full bg-teal-200" />
+                        <div className="h-3.5 w-32 rounded bg-slate-200/80" />
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <div className="h-3 w-20 rounded bg-slate-100" />
+                        <div className="h-5 w-10 rounded-md bg-slate-200/70" />
+                      </div>
+                    </div>
+                    <div className="h-2 w-full rounded-full bg-slate-100 overflow-hidden">
+                      <div className="h-full rounded-full bg-teal-200/70" style={{ width: `${w}%` }} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : stats.categoryDistribution.length ? (
               stats.categoryDistribution.map((item) => (
                 <div
                   key={item.name}
@@ -899,17 +948,25 @@ export default function Promotions() {
           </div>
 
           <div className="border-t border-slate-100 pt-3 flex items-center justify-between text-xs text-slate-500 shrink-0">
-            <span>
-              Tổng danh mục:{' '}
-              <strong className="text-slate-900 font-bold bg-slate-100 px-2 py-0.5 rounded-md border border-slate-200/80">
-                {stats.categoryDistribution.length}
-              </strong>
+            <span className="inline-flex items-center gap-1.5">
+              <span>Tổng danh mục:</span>
+              {loading ? (
+                <span className="inline-block h-5 w-8 rounded-md bg-slate-100 animate-pulse" />
+              ) : (
+                <strong className="text-slate-900 font-bold bg-slate-100 px-2 py-0.5 rounded-md border border-slate-200/80">
+                  {stats.categoryDistribution.length}
+                </strong>
+              )}
             </span>
-            <span>
-              Phủ sóng:{' '}
-              <strong className="text-teal-800 font-bold bg-teal-50 px-2 py-0.5 rounded-md border border-teal-200">
-                {stats.activeServicesCount} dịch vụ nha khoa
-              </strong>
+            <span className="inline-flex items-center gap-1.5">
+              <span>Phủ sóng:</span>
+              {loading ? (
+                <span className="inline-block h-5 w-24 rounded-md bg-teal-50 animate-pulse" />
+              ) : (
+                <strong className="text-teal-800 font-bold bg-teal-50 px-2 py-0.5 rounded-md border border-teal-200">
+                  {stats.activeServicesCount} dịch vụ nha khoa
+                </strong>
+              )}
             </span>
           </div>
         </div>
@@ -926,7 +983,23 @@ export default function Promotions() {
           </div>
 
           <div className="flex-1 my-1 max-h-[240px] overflow-y-auto space-y-2.5 pr-1 py-1">
-            {smartInsights.length > 0 ? (
+            {loading ? (
+              <div className="space-y-2.5 py-1 animate-pulse">
+                {[0, 1].map((idx) => (
+                  <div
+                    key={idx}
+                    className="rounded-xl bg-slate-50/70 border border-slate-200/70 p-3 space-y-2"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="h-4 w-24 rounded-md bg-slate-200/80" />
+                      <div className="h-5 w-16 rounded-lg bg-slate-100" />
+                    </div>
+                    <div className="h-3.5 w-3/4 rounded bg-slate-200/80" />
+                    <div className="h-3 w-full rounded bg-slate-100" />
+                  </div>
+                ))}
+              </div>
+            ) : smartInsights.length > 0 ? (
               smartInsights.map((item) => (
                 <div
                   key={item.id}
@@ -974,9 +1047,13 @@ export default function Promotions() {
             </div>
             <div className="flex items-center gap-1">
               <span>Đề xuất: </span>
-              <span className="rounded-full bg-teal-50 border border-teal-200 px-2.5 py-0.5 text-[11px] font-bold text-teal-800">
-                {smartInsights.length} hành động
-              </span>
+              {loading ? (
+                <span className="inline-block h-5 w-16 rounded-full bg-teal-50 animate-pulse" />
+              ) : (
+                <span className="rounded-full bg-teal-50 border border-teal-200 px-2.5 py-0.5 text-[11px] font-bold text-teal-800">
+                  {smartInsights.length} hành động
+                </span>
+              )}
             </div>
           </div>
         </div>
@@ -1121,9 +1198,23 @@ export default function Promotions() {
         {/* Promotions Display Container */}
         <div className="max-h-[640px] overflow-y-auto">
           {loading ? (
-            <div className="p-12 text-center text-slate-400 text-xs font-medium uppercase tracking-wider flex flex-col items-center justify-center">
-              <div className="inline-block h-6 w-6 animate-spin rounded-full border-2 border-teal-600 border-t-transparent mb-2" />
-              <p>Đang tải danh sách ưu đãi...</p>
+            <div className="py-10 px-4">
+              <Loading
+                size="md"
+                title="Đang tải danh sách chương trình ưu đãi..."
+                subtitle="Đang đồng bộ dữ liệu voucher, sự kiện và dịch vụ áp dụng"
+              />
+            </div>
+          ) : loadError ? (
+            <div className="p-10 text-center space-y-3">
+              <p className="text-sm font-semibold text-rose-600">{loadError}</p>
+              <button
+                type="button"
+                onClick={loadData}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 hover:bg-teal-800 px-4 py-2 text-xs font-bold text-white transition cursor-pointer shadow-xs"
+              >
+                <span>Thử lại</span>
+              </button>
             </div>
           ) : processedPromotions.length ? (
             viewMode === 'list' ? (

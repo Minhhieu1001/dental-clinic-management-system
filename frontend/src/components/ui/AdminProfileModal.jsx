@@ -5,14 +5,15 @@ import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 
 export default function AdminProfileModal({ isOpen, onClose }) {
-  const { user, logout } = useAuth();
+  const { user, logout, isLoggingOut } = useAuth();
   const navigate = useNavigate();
 
-  const handleLogout = () => {
-    logout();
+  const handleLogout = async () => {
+    if (isLoggingOut) return;
     onClose();
+    await logout();
     toast.success('Đã đăng xuất thành công');
-    navigate('/login', { replace: true });
+    navigate('/staff/login', { replace: true });
   };
 
   return (
@@ -62,11 +63,13 @@ export default function AdminProfileModal({ isOpen, onClose }) {
             {/* Logout Button */}
             <div className="border-t border-slate-100 p-2">
               <button
+                type="button"
+                disabled={isLoggingOut}
                 onClick={handleLogout}
-                className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-sm font-medium text-red-600 transition-colors hover:bg-red-50 hover:text-red-700"
+                className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-sm font-medium text-red-600 transition-colors hover:bg-red-50 hover:text-red-700 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 <LogOut className="h-4 w-4" />
-                Đăng xuất
+                {isLoggingOut ? 'Đang đăng xuất...' : 'Đăng xuất'}
               </button>
             </div>
           </motion.div>

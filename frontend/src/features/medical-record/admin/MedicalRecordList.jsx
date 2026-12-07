@@ -581,15 +581,6 @@ export default function MedicalRecordList() {
 
             {/* 4. MEDICAL RECORDS TABLE */}
             <Paper elevation={0} className="relative rounded-sm border border-slate-200 overflow-hidden bg-white shadow-xs min-h-[300px]">
-                {loading && (
-                    <Loading
-                        overlay={true}
-                        title="Đang tải danh sách hồ sơ bệnh án..."
-                        subtitle="Hệ thống đang truy xuất thông tin lâm sàng và bệnh nhân"
-                        size="md"
-                    />
-                )}
-
                 <TableContainer>
                     <Table sx={{ minWidth: 800 }}>
                         <TableHead className="bg-slate-100/80">
@@ -622,9 +613,19 @@ export default function MedicalRecordList() {
                         </TableHead>
 
                         <TableBody>
-                            {filteredRecords.length === 0 ? (
+                            {loading ? (
                                 <TableRow>
-                                    <TableCell colSpan={9} align="center" sx={{ py: 8, color: '#94a3b8' }}>
+                                    <TableCell colSpan={8} align="center" sx={{ py: 4 }}>
+                                        <Loading
+                                            title="Đang tải danh sách hồ sơ bệnh án..."
+                                            subtitle="Hệ thống đang truy xuất thông tin lâm sàng và bệnh nhân"
+                                            size="md"
+                                        />
+                                    </TableCell>
+                                </TableRow>
+                            ) : filteredRecords.length === 0 ? (
+                                <TableRow>
+                                    <TableCell colSpan={8} align="center" sx={{ py: 8, color: '#94a3b8' }}>
                                         <div className="flex flex-col items-center justify-center gap-2">
                                             <AlertCircle size={30} className="text-amber-500" />
                                             <p className="font-bold text-xs text-slate-700">Không tìm thấy hồ sơ bệnh án nào phù hợp.</p>

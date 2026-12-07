@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import {
   X,
   Calendar,
@@ -153,6 +153,213 @@ const DoctorAvatar = ({ src, name, className = 'h-10 w-10' }) => {
   );
 };
 
+const MAPPED_REASONS = APPOINTMENT_REASONS.map((r) => ({
+  id: r.id,
+  serviceCode: r.id,
+  serviceName: r.reasonName,
+  category: r.category || 'KHAM_DIEU_TRI',
+  categoryLabel: getCategoryLabel(r.category),
+  price: 0,
+  discountedPrice: null,
+  estimatedDuration: r.estimatedDuration || 30,
+  description: r.description || 'Lý do khám và tư vấn điều trị',
+  imageUrl: '',
+  iconType: getIconTypeByCategory(r.category),
+}));
+
+const getDefaultTomorrowDate = () => {
+  const tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  return tomorrow;
+};
+
+const buildFormState = (targetData, isEditMode) => {
+  if (!targetData) {
+    const tomorrow = getDefaultTomorrowDate();
+    return {
+      activeTab: 'ALL',
+      selectedService: MAPPED_REASONS[0] || null,
+      isCustomReason: false,
+      customReasonText: '',
+      selectedDate: formatYMD(tomorrow),
+      calendarMonth: new Date(tomorrow.getFullYear(), tomorrow.getMonth(), 1),
+      selectedTime: '09:00',
+      patientInfo: {
+        fullName: '',
+        phone: '',
+        email: '',
+        gender: 'Nam',
+      },
+      appointmentNotes: '',
+    };
+  }
+
+  const rawName = targetData.patientName || targetData.fullName || targetData.name || '';
+  const pName = rawName === 'Khách hàng Web' ? '' : String(rawName).trim();
+  const rawPhone = targetData.phone || targetData.phoneNumber || '';
+  const pPhone = rawPhone === 'Chưa có SĐT' ? '' : String(rawPhone).trim();
+  const pGender =
+    targetData.gender === 'Nữ' || targetData.gender === 'FEMALE'
+      ? 'Nữ'
+      : targetData.gender === 'Khác' || targetData.gender === 'OTHER'
+        ? 'Khác'
+        : 'Nam';
+
+  const rawNoteFallback =
+    targetData.note && targetData.note !== 'Không có ghi chú' ? targetData.note : '';
+  const rawNotes = targetData.notes || targetData.description || rawNoteFallback || '';
+  const cleanNotes = String(rawNotes).replace(/^\[ƯU TIÊN \/ CẤP CỨU\]\s*/, '').trim();
+
+  const targetReason = String(
+    targetData.service || targetData.reason || targetData.title || rawNoteFallback || ''
+  ).trim();
+  const foundService = targetReason
+    ? MAPPED_REASONS.find((s) => s.serviceName.toLowerCase() === targetReason.toLowerCase())
+    : null;
+
+  let selectedService = MAPPED_REASONS[0] || null;
+  let isCustomReason = false;
+  let customReasonText = '';
+
+  if (foundService) {
+    selectedService = foundService;
+  } else if (targetReason) {
+    isCustomReason = true;
+    customReasonText = targetReason;
+    selectedService = {
+      id: 'custom-reason',
+      serviceName: targetReason,
+      categoryLabel: 'Lý do khám',
+      category: 'OTHER',
+      price: 0,
+      estimatedDuration: 45,
+      description: targetReason,
+    };
+  }
+
+  let dateStr = formatYMD(new Date());
+  const rawDate = targetData.appointmentDate || targetData.date;
+  if (rawDate) {
+    try {
+      const raw = String(rawDate).trim().replace(' ', 'T');
+      const dPart = raw.includes('T') ? raw.split('T')[0] : raw;
+      if (/^\d{4}-\d{2}-\d{2}$/.test(dPart)) {
+        dateStr = dPart;
+      }
+    } catch {
+      // fallback to today
+    }
+  }
+  const parts = dateStr.split('-');
+  const calendarMonth =
+    parts.length === 3
+      ? new Date(Number(parts[0]), Number(parts[1]) - 1, 1)
+      : new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+
+  let timeStr = '09:00';
+  const rawTime = targetData.appointmentTime || targetData.time;
+  if (rawTime) {
+    try {
+      const raw = String(rawTime).trim().replace(' ', 'T');
+      const tPart = raw.includes('T') ? raw.split('T')[1] : raw;
+      const tSplits = tPart.split(':');
+      if (tSplits.length >= 2) {
+        timeStr = `${tSplits[0].padStart(2, '0')}:${tSplits[1].padStart(2, '0')}`;
+      }
+    } catch {
+      // fallback to 09:00
+    }
+  }
+
+  return {
+    activeTab: 'ALL',
+    selectedService,
+    isCustomReason,
+    customReasonText,
+    selectedDate: dateStr,
+    calendarMonth,
+    selectedTime: timeStr,
+    patientInfo: {
+      fullName: pName,
+      phone: pPhone,
+      email: isEditMode ? (targetData.email || '') : '',
+      gender: pGender,
+    },
+    appointmentNotes: cleanNotes,
+  };
+};
+
+const clinicDataCache = {
+  key: null,
+  branches: null,
+  empBranchId: null,
+  empBranchName: null,
+  dentists: null,
+};
+
+const getBranchStorageKey = (userId) => (userId ? `emp_branch_detail_${userId}` : null);
+
+const readCachedEmployeeBranch = (userId) => {
+  const key = getBranchStorageKey(userId);
+  if (!key) return null;
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && parsed.branchName ? parsed : null;
+  } catch {
+    return null;
+  }
+};
+
+const writeCachedEmployeeBranch = (userId, branch) => {
+  const key = getBranchStorageKey(userId);
+  if (!key || !branch?.branchName) return;
+  try {
+    localStorage.setItem(key, JSON.stringify(branch));
+  } catch {
+    // ignore storage quota errors
+  }
+};
+
+const resolveDefaultBranch = (bList, { isEditMode, targetBranchId, empBranchId, empBranchName }) => {
+  if (!Array.isArray(bList) || bList.length === 0) return null;
+  let defaultBranch = bList[0] || null;
+  if (isEditMode && targetBranchId) {
+    const matched = bList.find(
+      (b) => String(b.branchId || b.id).toLowerCase() === String(targetBranchId).toLowerCase()
+    );
+    if (matched) defaultBranch = matched;
+  } else if (empBranchId) {
+    const matched = bList.find(
+      (b) => String(b.branchId || b.id).toLowerCase() === String(empBranchId).toLowerCase()
+    );
+    if (matched) defaultBranch = matched;
+  } else if (empBranchName) {
+    const matched = bList.find(
+      (b) =>
+        b.branchName &&
+        (b.branchName.toLowerCase().includes(empBranchName.toLowerCase()) ||
+          empBranchName.toLowerCase().includes(b.branchName.toLowerCase()))
+    );
+    if (matched) defaultBranch = matched;
+  } else if (targetBranchId) {
+    const matched = bList.find(
+      (b) => String(b.branchId || b.id).toLowerCase() === String(targetBranchId).toLowerCase()
+    );
+    if (matched) defaultBranch = matched;
+  }
+  return defaultBranch;
+};
+
+const isSameBranch = (a, b) =>
+  a === b ||
+  (Boolean(a && b) &&
+    String(a.branchId || a.id || '') === String(b.branchId || b.id || '') &&
+    (a.branchName || '') === (b.branchName || '') &&
+    (a.address || '') === (b.address || '') &&
+    (a.image || '') === (b.image || ''));
+
 export default function CreateAppointmentModal({
   isOpen,
   onClose,
@@ -161,98 +368,217 @@ export default function CreateAppointmentModal({
   initialData = null,
   onSuccess,
 }) {
+  if (!isOpen) return null;
+
+  const targetData = payload || initialData;
+  const targetKey = targetData
+    ? [
+        type,
+        targetData.appointmentId || targetData.requestId || targetData.id || '',
+        targetData.patientName || targetData.fullName || targetData.name || '',
+        targetData.phone || targetData.phoneNumber || '',
+        targetData.service || targetData.reason || targetData.note || '',
+      ].join('|')
+    : `${type}|new`;
+
+  return (
+    <CreateAppointmentModalContent
+      key={targetKey}
+      onClose={onClose}
+      type={type}
+      targetData={targetData}
+      onSuccess={onSuccess}
+    />
+  );
+}
+
+function CreateAppointmentModalContent({
+  onClose,
+  type = 'add',
+  targetData = null,
+  onSuccess,
+}) {
   const { user } = useAuth();
   const isEditMode = type === 'edit';
-  const targetData = payload || initialData;
+
+  const initialFormState = useMemo(
+    () => buildFormState(targetData, isEditMode),
+    [targetData, isEditMode]
+  );
+
+  const cacheKey = `${user?.id || ''}|${user?.employeeId || ''}`;
+  const hasWarmCache = clinicDataCache.key === cacheKey && Array.isArray(clinicDataCache.branches);
 
   // Step state: 1 -> 4
   const [step, setStep] = useState(1);
 
   // Data lists
-  const [services, setServices] = useState([]);
-  const [loadingServices, setLoadingServices] = useState(false);
-  const [branches, setBranches] = useState([]);
-  const [dentists, setDentists] = useState([]);
+  const services = MAPPED_REASONS;
+  const loadingServices = false;
+  const [dentists, setDentists] = useState(() =>
+    hasWarmCache && Array.isArray(clinicDataCache.dentists) ? clinicDataCache.dentists : []
+  );
   const [bookedTimes, setBookedTimes] = useState([]);
   const [loadingSlots, setLoadingSlots] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   // Step 1: Dịch vụ / Lý do khám
-  const [activeTab, setActiveTab] = useState('ALL');
-  const [selectedService, setSelectedService] = useState(null);
-  const [isCustomReason, setIsCustomReason] = useState(false);
-  const [customReasonText, setCustomReasonText] = useState('');
+  const [activeTab, setActiveTab] = useState(initialFormState.activeTab);
+  const [selectedService, setSelectedService] = useState(initialFormState.selectedService);
+  const [, setIsCustomReason] = useState(initialFormState.isCustomReason);
+  const [customReasonText, setCustomReasonText] = useState(initialFormState.customReasonText);
 
   // Step 2: Chi nhánh & Bác sĩ
-  const [selectedBranch, setSelectedBranch] = useState(null);
-  const [employeeBranchId, setEmployeeBranchId] = useState(null);
-  const [employeeBranchName, setEmployeeBranchName] = useState(null);
-  const [selectedDentist, setSelectedDentist] = useState(null);
+  const [selectedBranch, setSelectedBranch] = useState(() => {
+    if (hasWarmCache) {
+      const resolved = resolveDefaultBranch(clinicDataCache.branches, {
+        isEditMode,
+        targetBranchId: targetData?.branchId || null,
+        empBranchId: clinicDataCache.empBranchId,
+        empBranchName: clinicDataCache.empBranchName,
+      });
+      if (resolved) return resolved;
+    }
+
+    if (!isEditMode) {
+      const storedBranch = readCachedEmployeeBranch(user?.id);
+      if (storedBranch) return storedBranch;
+    }
+
+    const fallbackName =
+      (isEditMode ? targetData?.branchName : null) ||
+      user?.branchName ||
+      (targetData?.branchName && targetData.branchName !== 'Chưa xác định chi nhánh'
+        ? targetData.branchName
+        : null);
+    if (!fallbackName) return null;
+    const fallbackId =
+      (isEditMode ? targetData?.branchId : null) ||
+      user?.branchId ||
+      targetData?.branchId ||
+      null;
+    return {
+      branchId: fallbackId,
+      id: fallbackId,
+      branchName: fallbackName,
+      address: (isEditMode ? targetData?.branchAddress : '') || '',
+      openHours: '08:00 - 20:00 (Thứ 2 - Chủ nhật)',
+      image:
+        'https://images.unsplash.com/photo-1629909613654-28e377c37b09?auto=format&fit=crop&w=400&q=80',
+    };
+  });
+  const [selectedDentist, setSelectedDentist] = useState(() => {
+    if (!hasWarmCache || !Array.isArray(clinicDataCache.dentists)) return null;
+    const dId = targetData?.dentistId || null;
+    const dName = targetData?.dentistName || null;
+    const doc = targetData?.doctor || null;
+    if (!dId && !dName && !doc) return null;
+    return (
+      clinicDataCache.dentists.find(
+        (d) =>
+          d.id === dId ||
+          (dName && d.name.toLowerCase().includes(dName.toLowerCase())) ||
+          (doc && d.name.toLowerCase().includes(doc.toLowerCase()))
+      ) || null
+    );
+  });
   const [specialtyFilter, setSpecialtyFilter] = useState('ALL');
 
   // Step 3: Ngày & Giờ khám
-  const today = useMemo(() => new Date(), []);
-  const [calendarMonth, setCalendarMonth] = useState(new Date(today.getFullYear(), today.getMonth(), 1));
-  const [selectedDate, setSelectedDate] = useState(() => {
-    const tomorrow = new Date();
-    tomorrow.setDate(tomorrow.getDate() + 1);
-    return formatYMD(tomorrow);
-  });
-  const [selectedTime, setSelectedTime] = useState('09:00');
+  const [calendarMonth, setCalendarMonth] = useState(initialFormState.calendarMonth);
+  const [selectedDate, setSelectedDate] = useState(initialFormState.selectedDate);
+  const [selectedTime, setSelectedTime] = useState(initialFormState.selectedTime);
 
   // Step 4: Thông tin bệnh nhân & Xác nhận (Đã BỎ: dob, roomId, priority)
-  const [patientInfo, setPatientInfo] = useState({
-    fullName: '',
-    phone: '',
-    email: '',
-    gender: 'Nam',
-  });
-  const [appointmentNotes, setAppointmentNotes] = useState('');
+  const [patientInfo, setPatientInfo] = useState(initialFormState.patientInfo);
+  const [appointmentNotes, setAppointmentNotes] = useState(initialFormState.appointmentNotes);
 
-  // 1-hour editing rule check (bypass if allowReschedule is true)
-  const isCreatedOverOneHour = useMemo(() => {
-    if (!isEditMode) return false;
-    if (targetData?.allowReschedule) return false;
-    const cVal = targetData?.createdAt || targetData?.createAt;
-    if (!cVal) return false;
-    try {
-      const cTime = new Date(cVal).getTime();
-      if (isNaN(cTime)) return false;
-      return Date.now() - cTime > 60 * 60 * 1000;
-    } catch (e) {
-      return false;
+  // Employee được đổi lịch ở bất cứ thời điểm nào khi lịch chưa check-in và chưa bị hủy
+  const editBlockReason = useMemo(() => {
+    if (!isEditMode || !targetData) return '';
+    const status = String(targetData?.rawStatus || targetData?.status || '').toUpperCase();
+    if (status === 'CANCELLED' || status === 'REJECTED') {
+      return 'Lịch hẹn đã bị hủy, không thể đổi lịch!';
     }
+    if (
+      targetData?.isCheck === true ||
+      status === 'WAITING' ||
+      status === 'CALLED' ||
+      status === 'IN_PROGRESS' ||
+      status === 'IN-PROGRESS' ||
+      status === 'COMPLETED'
+    ) {
+      return 'Lịch hẹn đã check-in hoặc đang tiến hành khám, không thể đổi lịch!';
+    }
+    return '';
   }, [isEditMode, targetData]);
 
-  // Load Initial Data (Branches, Dentists, Employee Branch, Target Data)
+  const userId = user?.id || null;
+  const userEmployeeId = user?.employeeId || null;
+  const userBranchId = user?.branchId || null;
+  const userBranchName = user?.branchName || null;
+  const userEmail = user?.email || null;
+  const userUsername = user?.username || null;
+  const targetBranchId = targetData?.branchId || null;
+  const targetDentistId = targetData?.dentistId || null;
+  const targetDentistName = targetData?.dentistName || null;
+  const targetDoctor = targetData?.doctor || null;
+
+  // Load Clinic Reference Data (Branches, Employee Branch, Dentists) in parallel with cancellation guard
   useEffect(() => {
-    if (!isOpen) return;
+    let isCancelled = false;
 
-    setStep(1);
+    const loadEmployeeBranch = async () => {
+      let empBranchId = userBranchId;
+      let empBranchName = userBranchName;
 
-    const initData = async () => {
       try {
-        // 0. Sử dụng danh mục lý do khám tĩnh chuẩn (APPOINTMENT_REASONS)
-        setLoadingServices(true);
-        const mappedReasons = APPOINTMENT_REASONS.map((r) => ({
-          id: r.id,
-          serviceCode: r.id,
-          serviceName: r.reasonName,
-          category: r.category || 'KHAM_DIEU_TRI',
-          categoryLabel: getCategoryLabel(r.category),
-          price: 0,
-          discountedPrice: null,
-          estimatedDuration: r.estimatedDuration || 30,
-          description: r.description || 'Lý do khám và tư vấn điều trị',
-          imageUrl: '',
-          iconType: getIconTypeByCategory(r.category),
-        }));
+        let empProfile = null;
+        if (userEmployeeId) {
+          empProfile = await getEmployeeAddressById(userEmployeeId).catch(() => null);
+        }
+        if (!empProfile && userId) {
+          empProfile = await getEmployeeAddressById(userId).catch(() => null);
+        }
+        if (!empProfile) {
+          const empListRes = await getEmployeesList().catch(() => []);
+          const empList = Array.isArray(empListRes) ? empListRes : empListRes?.data || [];
+          const found = empList.find(
+            (e) =>
+              (userId && (e.userId === userId || e.id === userId)) ||
+              (userEmail && e.email === userEmail) ||
+              (userUsername &&
+                (e.name === userUsername ||
+                  e.username === userUsername ||
+                  (e.fullName && e.fullName.toLowerCase().includes(userUsername.toLowerCase()))))
+          );
+          if (found) {
+            empProfile = found;
+          }
+        }
 
-        setServices(mappedReasons);
-        setLoadingServices(false);
+        const pData = empProfile?.data || empProfile;
+        if (pData?.branchId) {
+          empBranchId = pData.branchId;
+          empBranchName = pData.branchName || empBranchName;
+        }
+      } catch (err) {
+        console.warn('Lỗi lấy chi nhánh của employee:', err);
+      }
 
-        // 1. Fetch Branches directly from DB
-        const rawBranches = await getBranches().catch(() => []);
+      return { empBranchId, empBranchName };
+    };
+
+    const initClinicData = async () => {
+      try {
+        const [rawBranches, empBranchInfo, rawDentists] = await Promise.all([
+          getBranches().catch(() => []),
+          loadEmployeeBranch(),
+          getDentistsList().catch(() => []),
+        ]);
+
+        if (isCancelled) return;
+
         let bList = Array.isArray(rawBranches) ? rawBranches : rawBranches?.data || [];
         bList = bList.map((b) => ({
           branchId: b.branchId || b.id,
@@ -262,82 +588,28 @@ export default function CreateAppointmentModal({
           openHours: b.openHours || '08:00 - 20:00 (Thứ 2 - Chủ nhật)',
           image: b.image || b.imageUrl || 'https://images.unsplash.com/photo-1629909613654-28e377c37b09?auto=format&fit=crop&w=400&q=80',
         }));
-        setBranches(bList);
 
-        // 2. Fetch Employee's Branch (Lấy chi nhánh của employee đang đăng nhập)
-        let empBranchId = user?.branchId || null;
-        let empBranchName = user?.branchName || null;
+        const { empBranchId, empBranchName } = empBranchInfo;
 
-        try {
-          let empProfile = null;
-          const empId = user?.employeeId;
-          if (empId) {
-            empProfile = await getEmployeeAddressById(empId).catch(() => null);
-          }
-          if (!empProfile && user?.id) {
-            empProfile = await getEmployeeAddressById(user.id).catch(() => null);
-          }
-          if (!empProfile) {
-            const empListRes = await getEmployeesList().catch(() => []);
-            const empList = Array.isArray(empListRes) ? empListRes : empListRes?.data || [];
-            const found = empList.find(
-              (e) =>
-                (user?.id && (e.userId === user.id || e.id === user.id)) ||
-                (user?.email && e.email === user.email) ||
-                (user?.username &&
-                  (e.name === user.username ||
-                    e.username === user.username ||
-                    (e.fullName && e.fullName.toLowerCase().includes(user.username.toLowerCase()))))
-            );
-            if (found) {
-              empProfile = found;
-            }
-          }
+        const defaultBranch = resolveDefaultBranch(bList, {
+          isEditMode,
+          targetBranchId,
+          empBranchId,
+          empBranchName,
+        });
 
-          const pData = empProfile?.data || empProfile;
-          if (pData?.branchId) {
-            empBranchId = pData.branchId;
-            empBranchName = pData.branchName || empBranchName;
-          }
-        } catch (err) {
-          console.warn('Lỗi lấy chi nhánh của employee:', err);
+        const employeeDefaultBranch = resolveDefaultBranch(bList, {
+          isEditMode: false,
+          targetBranchId: null,
+          empBranchId,
+          empBranchName,
+        });
+        if (employeeDefaultBranch) {
+          writeCachedEmployeeBranch(userId, employeeDefaultBranch);
         }
 
-        setEmployeeBranchId(empBranchId);
-        setEmployeeBranchName(empBranchName);
+        setSelectedBranch((prev) => (isSameBranch(prev, defaultBranch) ? prev : defaultBranch));
 
-        // Set default selected branch based on logged-in employee's branch
-        let defaultBranch = bList[0] || null;
-        if (isEditMode && targetData?.branchId) {
-          // If editing existing appointment, respect existing appointment branch
-          const matched = bList.find(
-            (b) => String(b.branchId || b.id).toLowerCase() === String(targetData.branchId).toLowerCase()
-          );
-          if (matched) defaultBranch = matched;
-        } else if (empBranchId) {
-          // Mặc định lấy theo chi nhánh của employee đang đăng nhập
-          const matched = bList.find(
-            (b) => String(b.branchId || b.id).toLowerCase() === String(empBranchId).toLowerCase()
-          );
-          if (matched) defaultBranch = matched;
-        } else if (empBranchName) {
-          const matched = bList.find(
-            (b) =>
-              b.branchName &&
-              (b.branchName.toLowerCase().includes(empBranchName.toLowerCase()) ||
-                empBranchName.toLowerCase().includes(b.branchName.toLowerCase()))
-          );
-          if (matched) defaultBranch = matched;
-        } else if (targetData?.branchId) {
-          const matched = bList.find(
-            (b) => String(b.branchId || b.id).toLowerCase() === String(targetData.branchId).toLowerCase()
-          );
-          if (matched) defaultBranch = matched;
-        }
-        setSelectedBranch(defaultBranch);
-
-        // 3. Fetch Dentists directly from DB (Giữ nguyên branchId và branchName thực tế của từng bác sĩ)
-        const rawDentists = await getDentistsList().catch(() => []);
         let dList = Array.isArray(rawDentists) ? rawDentists : rawDentists?.data || [];
         const seen = new Set();
         dList = dList
@@ -370,118 +642,48 @@ export default function CreateAppointmentModal({
               branchName: d.branchName || d.branch_name || (d.branch && d.branch.branchName) || '',
             };
           });
+
+        clinicDataCache.key = `${userId || ''}|${userEmployeeId || ''}`;
+        clinicDataCache.branches = bList;
+        clinicDataCache.empBranchId = empBranchId;
+        clinicDataCache.empBranchName = empBranchName;
+        clinicDataCache.dentists = dList;
+
         setDentists(dList);
 
-        // 4. Populate existing data if targetData is provided (edit or from online request)
-        if (targetData) {
-          // Patient info
-          const pName = targetData.patientName || targetData.fullName || targetData.name || '';
-          const pPhone = targetData.phone || targetData.phoneNumber || '';
-          const pGender = targetData.gender === 'Nữ' || targetData.gender === 'FEMALE' ? 'Nữ' : 'Nam';
-          setPatientInfo({
-            fullName: pName,
-            phone: pPhone,
-            email: isEditMode ? (targetData.email || '') : '',
-            gender: pGender,
-          });
-
-          // Notes
-          const rawNotes = targetData.notes || targetData.description || targetData.note || '';
-          const cleanNotes = rawNotes.replace(/^\[ƯU TIÊN \/ CẤP CỨU\]\s*/, '').trim();
-          setAppointmentNotes(cleanNotes);
-
-          // Reason / Service
-          const targetReason = targetData.service || targetData.reason || targetData.title || targetData.note || '';
-          const foundService = mappedReasons.find(
-            (s) => s.serviceName.toLowerCase() === targetReason.toLowerCase()
+        // Dentist pre-selection if editing / pre-assigned
+        if (targetDentistId || targetDentistName || targetDoctor) {
+          const matchDentist = dList.find(
+            (d) =>
+              d.id === targetDentistId ||
+              (targetDentistName && d.name.toLowerCase().includes(targetDentistName.toLowerCase())) ||
+              (targetDoctor && d.name.toLowerCase().includes(targetDoctor.toLowerCase()))
           );
-          if (foundService) {
-            setSelectedService(foundService);
-            setIsCustomReason(false);
-          } else if (targetReason) {
-            setIsCustomReason(true);
-            setCustomReasonText(targetReason);
-            setSelectedService({
-              id: 'custom-reason',
-              serviceName: targetReason,
-              categoryLabel: 'Lý do khám',
-              category: 'OTHER',
-              price: 0,
-              estimatedDuration: 45,
-              description: targetReason,
-            });
-          } else {
-            setSelectedService(mappedReasons[0] || null);
-          }
-
-          // Dentist pre-selection
-          if (targetData.dentistId || targetData.dentistName || targetData.doctor) {
-            const matchDentist = dList.find(
-              (d) =>
-                d.id === targetData.dentistId ||
-                (targetData.dentistName && d.name.toLowerCase().includes(targetData.dentistName.toLowerCase())) ||
-                (targetData.doctor && d.name.toLowerCase().includes(targetData.doctor.toLowerCase()))
-            );
-            if (matchDentist) setSelectedDentist(matchDentist);
-          }
-
-          // Date & Time
-          let dateStr = new Date().toISOString().split('T')[0];
-          const rawDate = targetData.appointmentDate || targetData.date;
-          if (rawDate) {
-            try {
-              const raw = String(rawDate).trim().replace(' ', 'T');
-              const dPart = raw.includes('T') ? raw.split('T')[0] : raw;
-              if (/^\d{4}-\d{2}-\d{2}$/.test(dPart)) {
-                dateStr = dPart;
-              }
-            } catch (e) { }
-          }
-          setSelectedDate(dateStr);
-          const parts = dateStr.split('-');
-          if (parts.length === 3) {
-            setCalendarMonth(new Date(Number(parts[0]), Number(parts[1]) - 1, 1));
-          }
-
-          let timeStr = '09:00';
-          const rawTime = targetData.appointmentTime || targetData.time;
-          if (rawTime) {
-            try {
-              const raw = String(rawTime).trim().replace(' ', 'T');
-              const tPart = raw.includes('T') ? raw.split('T')[1] : raw;
-              const tSplits = tPart.split(':');
-              if (tSplits.length >= 2) {
-                timeStr = `${tSplits[0].padStart(2, '0')}:${tSplits[1].padStart(2, '0')}`;
-              }
-            } catch (e) { }
-          }
-          setSelectedTime(timeStr);
-        } else {
-          // Fresh appointment defaults
-          setSelectedService(mappedReasons[0] || null);
-          setIsCustomReason(false);
-          setCustomReasonText('');
-          setPatientInfo({
-            fullName: '',
-            phone: '',
-    email: '',
-            gender: 'Nam',
-          });
-          setAppointmentNotes('');
-          const tomorrow = new Date();
-          tomorrow.setDate(tomorrow.getDate() + 1);
-          const tomorrowStr = formatYMD(tomorrow);
-          setSelectedDate(tomorrowStr);
-          setSelectedTime('09:00');
-          setCalendarMonth(new Date(tomorrow.getFullYear(), tomorrow.getMonth(), 1));
+          if (matchDentist) setSelectedDentist(matchDentist);
         }
       } catch (err) {
         console.warn('Lỗi tải dữ liệu đặt lịch hẹn:', err);
       }
     };
 
-    initData();
-  }, [isOpen, targetData, isEditMode, user]);
+    initClinicData();
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [
+    isEditMode,
+    userId,
+    userEmployeeId,
+    userBranchId,
+    userBranchName,
+    userEmail,
+    userUsername,
+    targetBranchId,
+    targetDentistId,
+    targetDentistName,
+    targetDoctor,
+  ]);
 
   // Kiểm tra danh sách khung giờ đã có lịch hẹn của bác sĩ từ DB theo ngày đã chọn
   useEffect(() => {
@@ -651,14 +853,12 @@ export default function CreateAppointmentModal({
     }
   }, [selectedDate]);
 
-  if (!isOpen) return null;
-
   // Handle final submission (Tạo lịch hoặc Đổi lịch)
   const handleSubmit = async (e) => {
     if (e && e.preventDefault) e.preventDefault();
 
-    if (isEditMode && isCreatedOverOneHour) {
-      toast.error('Lịch hẹn chỉ được phép sửa trong vòng 1 giờ kể từ thời điểm tạo. Đã quá 1 giờ, không thể sửa!');
+    if (isEditMode && editBlockReason) {
+      toast.error(editBlockReason);
       return;
     }
 
@@ -738,7 +938,11 @@ export default function CreateAppointmentModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-2 sm:p-4 backdrop-blur-xs animate-in fade-in duration-200">
+    <div
+      role="dialog"
+      aria-modal="true"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-2 sm:p-4 backdrop-blur-xs animate-in fade-in duration-200"
+    >
       <div className="w-full max-w-4xl rounded-xl bg-white shadow-2xl border border-slate-200 overflow-hidden max-h-[96vh] flex flex-col font-sans text-xs">
         {/* Modal Header */}
         <div className="flex items-center justify-between border-b border-teal-800/40 bg-teal-800 px-5 py-3.5 text-white shrink-0 shadow-2xs">
@@ -953,21 +1157,19 @@ export default function CreateAppointmentModal({
                     <label className="block text-[11px] font-bold text-slate-700 mb-1">
                       Chi nhánh tiếp nhận khám
                     </label>
-                    <div className="min-h-[48px] px-3 py-2 rounded-md bg-teal-50/70 border border-teal-200/80 flex items-start gap-2 text-xs text-teal-900 font-medium">
+                    <div className="min-h-[54px] px-3 py-2 rounded-md bg-teal-50/70 border border-teal-200/80 flex items-start gap-2 text-xs text-teal-900 font-medium">
                       <Building size={14} className="text-teal-700 shrink-0 mt-0.5" />
                       <div className="min-w-0 flex-1">
-                        <p className="font-bold text-slate-800 leading-4 wrap-break-word">
+                        <p className="font-bold text-slate-800 leading-4 min-h-[16px] truncate">
                           {selectedBranch?.branchName || 'Chi nhánh Crown Dental'}
                         </p>
-                        {selectedBranch?.address && (
-                          <p className="text-[11px] leading-4 text-slate-500 wrap-break-word mt-0.5">
-                            {selectedBranch.address}
-                          </p>
-                        )}
+                        <p className="text-[11px] leading-4 min-h-[16px] text-slate-500 truncate mt-0.5">
+                          {selectedBranch?.address || '\u00A0'}
+                        </p>
                       </div>
-                      <span className="shrink-0 text-[10px] font-bold text-teal-700 bg-teal-100/90 px-1.5 py-0.5 rounded">
+                      {/* <span className="shrink-0 text-[10px] font-bold text-teal-700 bg-teal-100/90 px-1.5 py-0.5 rounded">
                         Cố định
-                      </span>
+                      </span> */}
                     </div>
                   </div>
                 </div>

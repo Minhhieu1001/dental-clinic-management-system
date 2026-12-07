@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { CHIEF_COMPLAINT_SUGGESTIONS } from '../clinicalExaminationHelpers';
 import { getDentistAddressById } from '../../../services/dentist.service';
+import Loading from '../../../components/ui/Loading';
 
 /**
  * Modal form xác nhận tạo đợt điều trị mới
@@ -129,6 +130,15 @@ export default function CreateTreatmentSessionModal({
             transition={{ type: 'spring', damping: 25, stiffness: 350 }}
             className="relative w-full max-w-3xl rounded-2xl bg-white shadow-2xl border border-teal-300 overflow-hidden my-auto z-10"
           >
+            {isSubmitting && (
+              <Loading
+                overlay
+                size="md"
+                title="Đang khởi tạo đợt điều trị mới..."
+                subtitle="Vui lòng đợi trong giây lát"
+              />
+            )}
+
             {/* 1. Modal Header */}
             <div className="flex items-center justify-between border-b border-teal-200 px-5 py-3.5 bg-gradient-to-r from-teal-50 via-teal-50/50 to-white">
               <div className="flex items-center gap-2.5">

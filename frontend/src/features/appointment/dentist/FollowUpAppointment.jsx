@@ -171,18 +171,17 @@ export default function FollowUpAppointment() {
   const [duplicatePatients, setDuplicatePatients] = useState([]);
   const [isSelectPatientModalOpen, setIsSelectPatientModalOpen] = useState(false);
 
-  // Load patients list for dropdown
-  useEffect(() => {
-    loadPatients();
-  }, []);
-
+  // Load patients list for dropdown (chỉ gọi khi bấm mở selectbox)
   const loadPatients = async () => {
     setLoadingPatientOptions(true);
     try {
       const data = await getPatients();
-      setPatientOptions(Array.isArray(data) ? data : []);
+      const list = Array.isArray(data) ? data : [];
+      setPatientOptions(list);
+      return list;
     } catch (err) {
       console.warn('Cannot load patients list:', err);
+      return [];
     } finally {
       setLoadingPatientOptions(false);
     }
@@ -668,6 +667,7 @@ export default function FollowUpAppointment() {
         <PatientSearchBar
           patientOptions={patientOptions}
           loadingPatientOptions={loadingPatientOptions}
+          onLoadPatientOptions={loadPatients}
           selectedPatient={selectedPatient}
           onSelectPatient={handleSelectPatient}
           onClearPatient={handleClearPatient}

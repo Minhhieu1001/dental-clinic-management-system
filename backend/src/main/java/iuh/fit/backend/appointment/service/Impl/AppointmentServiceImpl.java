@@ -784,8 +784,9 @@ public class AppointmentServiceImpl implements AppointmentService {
                 || dto.getDentistId() != null
                 || (dto.getRoomId() != null && !assigningRoomForCallIn)
                 || (dto.getBranchId() != null && !dto.getBranchId().isBlank());
-        if (updatingSchedule && previousStatus != StatusAppointment.CONFIRMED
-                && previousStatus != StatusAppointment.PENDING) {
+        if (updatingSchedule && (Boolean.TRUE.equals(appointment.getIsCheck())
+                || (previousStatus != StatusAppointment.CONFIRMED
+                && previousStatus != StatusAppointment.PENDING))) {
             throw new AppException(ErrorCode.VALIDATION_ERROR,
                     "Lịch hẹn đã check-in hoặc đang tiến hành khám, không thể đổi lịch!");
         }

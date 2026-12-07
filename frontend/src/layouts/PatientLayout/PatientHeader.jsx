@@ -37,7 +37,7 @@ const navItems = [
 
 export default function PatientHeader({ config }) {
   const { roleLabel } = config || {};
-  const { user, logout } = useAuth();
+  const { user, logout, isLoggingOut } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -64,12 +64,14 @@ export default function PatientHeader({ config }) {
   }, [location.pathname]);
 
   const handleLogout = async () => {
+    if (isLoggingOut) return;
+    setIsProfileOpen(false);
+    setIsMobileMenuOpen(false);
     try {
       await logout();
-      setIsProfileOpen(false);
       toast.success('Đã đăng xuất thành công');
       navigate('/patient/login', { replace: true });
-    } catch (error) {
+    } catch {
       toast.error('Có lỗi xảy ra khi đăng xuất');
     }
   };
@@ -270,11 +272,13 @@ export default function PatientHeader({ config }) {
                       {/* Logout Button */}
                       <div className="pt-1.5">
                         <button
+                          type="button"
+                          disabled={isLoggingOut}
                           onClick={handleLogout}
-                          className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-bold text-rose-600 transition-colors hover:bg-rose-50"
+                          className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-bold text-rose-600 transition-colors hover:bg-rose-50 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
                         >
                           <LogOut className="h-4 w-4" />
-                          Đăng xuất tài khoản
+                          {isLoggingOut ? 'Đang đăng xuất...' : 'Đăng xuất tài khoản'}
                         </button>
                       </div>
                     </motion.div>
@@ -398,11 +402,13 @@ export default function PatientHeader({ config }) {
                   {/* Drawer Footer with Logout & Hotline */}
                   <div className="border-t border-white/10 p-4 bg-[#08382e] space-y-2.5">
                     <button
+                      type="button"
+                      disabled={isLoggingOut}
                       onClick={handleLogout}
-                      className="flex w-full items-center justify-center gap-2 rounded-xl bg-rose-600/30 border border-rose-400/40 px-3 py-2.5 text-xs font-bold text-rose-100 transition-colors hover:bg-rose-600 hover:text-white"
+                      className="flex w-full items-center justify-center gap-2 rounded-xl bg-rose-600/30 border border-rose-400/40 px-3 py-2.5 text-xs font-bold text-rose-100 transition-colors hover:bg-rose-600 hover:text-white cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
                     >
                       <LogOut className="h-4 w-4" />
-                      Đăng xuất tài khoản
+                      {isLoggingOut ? 'Đang đăng xuất...' : 'Đăng xuất tài khoản'}
                     </button>
                     <div className="text-center text-xs text-emerald-200">
                       Hotline hỗ trợ: <span className="font-bold text-white">1900 1234</span>

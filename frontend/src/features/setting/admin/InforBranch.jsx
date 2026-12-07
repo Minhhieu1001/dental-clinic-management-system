@@ -18,6 +18,7 @@ import {
     Sparkles,
     Layers,
 } from 'lucide-react';
+import Loading from '../../../components/ui/Loading';
 
 export default function InforBranch({
     branches = [],
@@ -26,6 +27,7 @@ export default function InforBranch({
     onDeleteBranch,
     onToggleStatus,
     canCreateBranch = true,
+    isLoading = false,
     isProcessing = false,
 }) {
     const [searchQuery, setSearchQuery] = useState('');
@@ -62,9 +64,9 @@ export default function InforBranch({
                 <button
                     type="button"
                     onClick={onOpenAddModal}
-                    disabled={!canCreateBranch || isProcessing}
-                    title={!canCreateBranch ? 'Vui lòng tạo phòng khám trước khi thêm chi nhánh' : 'Thêm chi nhánh mới'}
-                    className={`inline-flex items-center gap-1.5 rounded px-3.5 py-2 text-xs font-bold text-white shadow-xs transition-all self-start sm:self-auto ${canCreateBranch
+                    disabled={isLoading || !canCreateBranch || isProcessing}
+                    title={isLoading ? 'Đang tải dữ liệu chi nhánh...' : !canCreateBranch ? 'Vui lòng tạo phòng khám trước khi thêm chi nhánh' : 'Thêm chi nhánh mới'}
+                    className={`inline-flex items-center gap-1.5 rounded px-3.5 py-2 text-xs font-bold text-white shadow-xs transition-all self-start sm:self-auto ${canCreateBranch && !isLoading && !isProcessing
                         ? 'bg-teal-700 hover:bg-teal-800 active:scale-95 cursor-pointer'
                         : 'bg-slate-400 opacity-50 cursor-not-allowed'
                         }`}
@@ -82,7 +84,8 @@ export default function InforBranch({
                         placeholder="Tìm theo tên cơ sở, mã CN, địa chỉ, hotline..."
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
-                        className="w-full rounded border border-slate-300 bg-white py-2 pl-9 pr-3 text-xs text-slate-900 outline-none shadow-2xs focus:border-teal-700 focus:ring-2 focus:ring-teal-700/10 transition-all font-medium"
+                        disabled={isLoading}
+                        className="w-full rounded border border-slate-300 bg-white py-2 pl-9 pr-3 text-xs text-slate-900 outline-none shadow-2xs focus:border-teal-700 focus:ring-2 focus:ring-teal-700/10 transition-all font-medium disabled:bg-slate-50 disabled:text-slate-400 disabled:cursor-not-allowed"
                     />
                     <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
                 </div>
@@ -94,17 +97,26 @@ export default function InforBranch({
                     <select
                         value={statusFilter}
                         onChange={(e) => setStatusFilter(e.target.value)}
-                        className="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-800 outline-none shadow-2xs focus:border-teal-700 cursor-pointer"
+                        disabled={isLoading}
+                        className="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-800 outline-none shadow-2xs focus:border-teal-700 cursor-pointer disabled:bg-slate-50 disabled:text-slate-400 disabled:cursor-not-allowed"
                     >
-                        <option value="ALL">Tất cả ({totalCount})</option>
-                        <option value="ACTIVE">Hoạt động ({activeCount})</option>
-                        <option value="MAINTENANCE">Bảo trì ({totalCount - activeCount})</option>
+                        <option value="ALL">{isLoading ? 'Tất cả' : `Tất cả (${totalCount})`}</option>
+                        <option value="ACTIVE">{isLoading ? 'Hoạt động' : `Hoạt động (${activeCount})`}</option>
+                        <option value="MAINTENANCE">{isLoading ? 'Bảo trì' : `Bảo trì (${totalCount - activeCount})`}</option>
                     </select>
                 </div>
             </div>
 
             {/* BRANCH CARDS GRID - ẢNH SẠCH SẼ, MÃ VÀ TRẠNG THÁI ĐƯỢC ĐƯA XUỐNG PHẦN THÔNG TIN */}
-            {filteredBranches.length === 0 ? (
+            {isLoading ? (
+                <div className="rounded border border-slate-200 bg-white py-6 shadow-2xs">
+                    <Loading
+                        size="md"
+                        title="Đang tải danh sách chi nhánh..."
+                        subtitle="Vui lòng đợi trong giây lát"
+                    />
+                </div>
+            ) : filteredBranches.length === 0 ? (
                 <div className="rounded border border-dashed border-slate-300 bg-white p-10 text-center">
                     <Building2 size={36} className="mx-auto text-slate-300" />
                     <h4 className="mt-2 text-sm font-bold text-slate-700">Không tìm thấy chi nhánh nào</h4>

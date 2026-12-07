@@ -121,7 +121,6 @@ export const roleRoutes = {
       },
       { label: 'Thông báo', to: 'notifications' },
       { label: 'Kết ca', to: 'shift-closing' },
-      { label: 'Báo cáo', to: 'report' },
       {
         label: 'Cài đặt',
         to: 'settings',
@@ -141,7 +140,6 @@ export const roleRoutes = {
       { path: 'inventory', title: 'Quản lý kho' },
       { path: 'shift-closing', title: 'Kết toán ca làm việc' },
       { path: 'import-export', title: 'Kết toán ca làm việc' },
-      { path: 'report', title: 'Báo cáo' },
       { path: 'notifications', title: 'Thông báo nhân viên' },
       { path: 'patients-waiting', title: 'Bệnh nhân đang chờ' },
       { path: 'settings', title: 'Cài đặt nhân viên' },

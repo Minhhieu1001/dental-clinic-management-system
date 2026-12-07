@@ -65,7 +65,6 @@ import CustomerCareDetail from '../features/customer-care/employee/action/Custom
 import Consultation from '../features/chat/employee/Consultation.jsx'
 import EmployeeInventory from '../features/prescriptions/EmployeeInventory.jsx'
 import ShiftClosing from '../features/shift-closing/ShiftClosing.jsx'
-import EmployeeReport from '../features/report/EmployeeReport.jsx'
 import EmployeeNotifications from '../features/notification/EmployeeNotifications.jsx'
 import EmployeeGeneralSettings from '../features/setting/employee/EmployeeGeneralSettings.jsx'
 
@@ -170,7 +169,6 @@ export default function AppRouter() {
             <Route path="inventory" element={<EmployeeInventory />} />
             <Route path="shift-closing" element={<ShiftClosing />} />
             <Route path="import-export" element={<ShiftClosing />} />
-            <Route path="report" element={<EmployeeReport />} />
             <Route path="notifications" element={<EmployeeNotifications />} />
             <Route path="settings" element={<Navigate to="general-settings" replace />} />
             <Route path="general-settings" element={<EmployeeGeneralSettings />} />

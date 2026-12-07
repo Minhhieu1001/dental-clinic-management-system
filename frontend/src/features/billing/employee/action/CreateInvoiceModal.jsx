@@ -84,22 +84,23 @@ export default function CreateInvoiceModal({
     if (lockPatient && initialPatient) {
       return;
     }
-
-    const fetchInitialPatients = async () => {
-      setLoadingPatients(true);
-      try {
-        const apiPatients = await getPatients();
-        const list = Array.isArray(apiPatients) ? apiPatients : [];
-        setPatientOptions(list);
-      } catch (err) {
-        console.warn('Lỗi lấy danh sách bệnh nhân API:', err);
-        setPatientOptions([]);
-      } finally {
-        setLoadingPatients(false);
-      }
-    };
-    fetchInitialPatients();
   }, [open, initialPatient, lockPatient]);
+
+  const fetchPatientOptions = async () => {
+    setLoadingPatients(true);
+    try {
+      const apiPatients = await getPatients();
+      const list = Array.isArray(apiPatients) ? apiPatients : [];
+      setPatientOptions(list);
+      return list;
+    } catch (err) {
+      console.warn('Lỗi lấy danh sách bệnh nhân API:', err);
+      setPatientOptions([]);
+      return [];
+    } finally {
+      setLoadingPatients(false);
+    }
+  };
 
   // Hàm chuyển đổi dữ liệu từ API raw-invoice-data vào danh sách Kế hoạch điều trị của Modal
   const parseInvoiceApiResponse = (apiResult) => {
@@ -501,6 +502,7 @@ export default function CreateInvoiceModal({
             <PatientSearchBar
               patientOptions={patientOptions}
               loadingPatientOptions={loadingPatients}
+              onLoadPatientOptions={fetchPatientOptions}
               selectedPatient={selectedPatient}
               selectedPatientId={selectedPatient?.id}
               onSelectPatient={handleSelectPatient}

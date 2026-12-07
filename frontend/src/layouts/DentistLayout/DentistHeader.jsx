@@ -13,12 +13,13 @@ import {
   Building2,
 } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
+import toast from 'react-hot-toast';
 import NotificationDropdown from '../../components/common/NotificationDropdown';
 import { getDentistById } from '../../services/dentist.service';
 
 export default function DentistHeader({ config }) {
   const { roleLabel } = config;
-  const { user, logout } = useAuth();
+  const { user, logout, isLoggingOut } = useAuth();
   const navigate = useNavigate();
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const profileRef = useRef(null);
@@ -65,11 +66,12 @@ export default function DentistHeader({ config }) {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [isProfileOpen]);
 
-  const handleLogout = () => {
-    logout();
+  const handleLogout = async () => {
+    if (isLoggingOut) return;
     setIsProfileOpen(false);
+    await logout();
     toast.success('Đã đăng xuất thành công');
-    navigate('/login', { replace: true });
+    navigate('/staff/login', { replace: true });
   };
 
   const displayName = user?.username || user?.email?.split('@')[0] || 'Nhân viên';
@@ -195,11 +197,12 @@ export default function DentistHeader({ config }) {
 
                       {/* Xem hồ sơ cá nhân */}
                       <button
+                        type="button"
                         onClick={() => {
                           setIsProfileOpen(false);
-                          toast('Chức năng đang phát triển', { icon: '🔧' });
+                          navigate('/dentist/general-settings');
                         }}
-                        className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-800"
+                        className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-800 cursor-pointer"
                       >
                         <User className="h-4 w-4" />
                         Xem hồ sơ cá nhân
@@ -209,11 +212,13 @@ export default function DentistHeader({ config }) {
                     {/* Logout */}
                     <div className="border-t border-slate-100 p-1">
                       <button
+                        type="button"
+                        disabled={isLoggingOut}
                         onClick={handleLogout}
-                        className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-medium text-red-600 transition-colors hover:bg-red-50 hover:text-red-700"
+                        className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-medium text-red-600 transition-colors hover:bg-red-50 hover:text-red-700 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
                       >
                         <LogOut className="h-4 w-4" />
-                        Đăng xuất
+                        {isLoggingOut ? 'Đang đăng xuất...' : 'Đăng xuất'}
                       </button>
                     </div>
                   </motion.div>

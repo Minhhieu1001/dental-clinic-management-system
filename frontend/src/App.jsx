@@ -1,9 +1,21 @@
 import AppRouter from './routes/AppRouter.jsx'
 import toast, { Toaster, ToastBar } from 'react-hot-toast'
+import Loading from './components/ui/Loading'
+import { useAuthStore } from './store/authStore'
 
 function App() {
+  const isLoggingOut = useAuthStore((state) => state.isLoggingOut)
+
   return (
     <>
+      {isLoggingOut && (
+        <Loading
+          fullscreen
+          size="lg"
+          title="Đang đăng xuất..."
+          subtitle="Vui lòng đợi trong giây lát"
+        />
+      )}
       <Toaster
         position="top-right"
         toastOptions={{

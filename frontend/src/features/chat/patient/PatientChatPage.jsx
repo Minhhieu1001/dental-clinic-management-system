@@ -27,6 +27,7 @@ import { chatService } from '../../../services/chat.service';
 import { getBranches } from '../../../services/clinic.service';
 import { useAuth } from '../../../hooks/useAuth';
 import { useChatWebSocket } from '../../../hooks/useWebSocket';
+import Loading from '../../../components/ui/Loading';
 
 const PATIENT_FAQ_SUGGESTIONS = [
   'Dạ em muốn tư vấn chi phí nhổ răng khôn ạ?',
@@ -48,7 +49,8 @@ export default function PatientChatPage() {
   const [room, setRoom] = useState(null);
   const [messages, setMessages] = useState([]);
   const [inputMessage, setInputMessage] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [initialLoading, setInitialLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [loadingBranches, setLoadingBranches] = useState(false);
   const [sending, setSending] = useState(false);
   const [showMobileChat, setShowMobileChat] = useState(false);
@@ -56,6 +58,8 @@ export default function PatientChatPage() {
 
   const messagesEndRef = useRef(null);
   const inputRef = useRef(null);
+  const bootstrappedBranchIdRef = useRef(null);
+  const chatInitSeqRef = useRef(0);
 
   // Lấy chính xác dữ liệu từ 1 nguồn duy nhất, không dùng || dự phòng
   const patientId = user?.patientId;
@@ -95,7 +99,7 @@ export default function PatientChatPage() {
     };
   }, [room?.id, room?.branchId, selectedBranch?.branchId, isChatVisible, refreshPatientRooms]);
 
-  // 1. Tải danh sách chi nhánh thực tế từ database
+  // 1. Làm mới danh sách chi nhánh thực tế từ database
   const loadBranches = async () => {
     try {
       setLoadingBranches(true);
@@ -113,35 +117,108 @@ export default function PatientChatPage() {
     }
   };
 
+  // Khởi tạo toàn bộ dữ liệu trang Tư vấn (chi nhánh + danh sách phòng + phòng & tin nhắn chi nhánh đầu tiên)
   useEffect(() => {
-    loadBranches();
-  }, []);
+    let isMounted = true;
 
-  // 2. Tải/Khởi tạo phòng chat và lịch sử tin nhắn
-  const initChatRoom = async (branch) => {
-    if (!branch?.branchId) return;
+    async function bootstrapPatientChat() {
+      setInitialLoading(true);
+      try {
+        const [branchesRes, roomsRes] = await Promise.allSettled([
+          getBranches(),
+          patientId ? chatService.getRoomsByPatient(patientId) : Promise.resolve([]),
+        ]);
+        if (!isMounted) return;
 
+        const branchList =
+          branchesRes.status === 'fulfilled' && Array.isArray(branchesRes.value)
+            ? branchesRes.value
+            : [];
+        if (branchesRes.status === 'rejected') {
+          console.error('Lỗi tải danh sách chi nhánh:', branchesRes.reason);
+        }
+
+        const existingRooms =
+          roomsRes.status === 'fulfilled' && Array.isArray(roomsRes.value)
+            ? roomsRes.value
+            : [];
+
+        const firstBranch = branchList.length > 0 ? branchList[0] : null;
+        let activeRoom = null;
+        let initialMessages = [];
+
+        if (firstBranch?.branchId && patientId) {
+          try {
+            activeRoom = await chatService.getOrCreateRoom(patientId, firstBranch.branchId);
+            if (!isMounted) return;
+            if (activeRoom?.id) {
+              const msgs = await chatService.getMessagesByRoom(activeRoom.id);
+              if (!isMounted) return;
+              initialMessages = Array.isArray(msgs) ? msgs : [];
+            }
+          } catch (err) {
+            console.error('Lỗi khởi tạo phòng chat:', err);
+            toast.error('Không thể kết nối tới phòng chat của chi nhánh.');
+          }
+        }
+
+        if (!isMounted) return;
+        bootstrappedBranchIdRef.current = firstBranch?.branchId || null;
+        setBranches(branchList);
+        setPatientRooms(existingRooms);
+        setSelectedBranch(firstBranch);
+        setRoom(activeRoom);
+        setMessages(initialMessages);
+      } finally {
+        if (isMounted) {
+          setInitialLoading(false);
+        }
+      }
+    }
+
+    bootstrapPatientChat();
+    return () => {
+      isMounted = false;
+    };
+  }, [patientId]);
+
+  // 2. Tải/Khởi tạo phòng chat và lịch sử tin nhắn khi đổi chi nhánh
+  const initChatRoom = useCallback(async (branchId) => {
+    if (!branchId || !patientId) return;
+
+    const reqSeq = ++chatInitSeqRef.current;
     try {
       setLoading(true);
-      const activeRoom = await chatService.getOrCreateRoom(patientId, branch.branchId);
+      setMessages([]);
+      const activeRoom = await chatService.getOrCreateRoom(patientId, branchId);
+      if (reqSeq !== chatInitSeqRef.current) return;
       if (activeRoom) {
         setRoom(activeRoom);
         const msgs = await chatService.getMessagesByRoom(activeRoom.id);
+        if (reqSeq !== chatInitSeqRef.current) return;
         setMessages(Array.isArray(msgs) ? msgs : []);
       }
     } catch (err) {
+      if (reqSeq !== chatInitSeqRef.current) return;
       console.error('Lỗi khởi tạo phòng chat:', err);
       toast.error('Không thể kết nối tới phòng chat của chi nhánh.');
     } finally {
-      setLoading(false);
+      if (reqSeq === chatInitSeqRef.current) {
+        setLoading(false);
+      }
     }
-  };
+  }, [patientId]);
+
+  const selectedBranchId = selectedBranch?.branchId || null;
 
   useEffect(() => {
-    if (selectedBranch?.branchId) {
-      initChatRoom(selectedBranch);
+    if (!selectedBranchId) return;
+    if (bootstrappedBranchIdRef.current && bootstrappedBranchIdRef.current === selectedBranchId) {
+      bootstrappedBranchIdRef.current = null;
+      return;
     }
-  }, [selectedBranch?.branchId, patientId]);
+    initChatRoom(selectedBranchId);
+  }, [selectedBranchId, initChatRoom]);
 
   // 3. Đăng ký nhận tin nhắn Realtime qua WebSocket STOMP (Bỏ hoàn toàn cơ chế Polling setInterval)
   useChatWebSocket(room?.id, null, (newMsg) => {
@@ -258,6 +335,18 @@ export default function PatientChatPage() {
     return name.includes(q) || addr.includes(q);
   });
 
+  if (initialLoading) {
+    return (
+      <div className="h-[calc(100vh-130px)] min-h-[580px] flex items-center justify-center bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+        <Loading
+          size="lg"
+          title="Đang tải tư vấn trực tuyến..."
+          subtitle="Đang kết nối chi nhánh phòng khám và lịch sử trò chuyện"
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="h-[calc(100vh-130px)] min-h-[580px] flex flex-col md:flex-row bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
       {/* CỘT TRÁI: DANH SÁCH CHI NHÁNH PHÒNG KHÁM */}
@@ -301,14 +390,24 @@ export default function PatientChatPage() {
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-2 space-y-2">
+        <div className="relative flex-1 overflow-y-auto p-2 space-y-2">
+          {loadingBranches && (
+            <Loading
+              overlay
+              size="sm"
+              title="Đang tải danh sách chi nhánh..."
+              subtitle="Vui lòng đợi trong giây lát"
+            />
+          )}
           <p className="px-2 pt-1 text-[11px] font-bold text-slate-400 uppercase tracking-wider">
             Chi nhánh phòng khám ({filteredBranches.length})
           </p>
 
           {filteredBranches.length === 0 ? (
             <div className="p-4 text-center text-xs text-slate-400">
-              Đang tải danh sách chi nhánh từ máy chủ...
+              {searchBranch.trim()
+                ? 'Không tìm thấy chi nhánh phù hợp.'
+                : 'Chưa có chi nhánh phòng khám nào.'}
             </div>
           ) : (
             filteredBranches.map((branch) => {
@@ -481,8 +580,12 @@ export default function PatientChatPage() {
           </div>
 
           {loading ? (
-            <div className="py-8 text-center text-xs text-slate-400">
-              Đang đồng bộ dữ liệu phòng chat...
+            <div className="py-10 flex items-center justify-center">
+              <Loading
+                size="md"
+                title="Đang đồng bộ dữ liệu phòng chat..."
+                subtitle="Vui lòng đợi trong giây lát"
+              />
             </div>
           ) : (
             messages.map((m, index) => {

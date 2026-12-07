@@ -11,6 +11,7 @@ interface AuthState {
   user: User | null;
   isAuthenticated: boolean;
   isLoading: boolean;
+  isLoggingOut: boolean;
 
   // Actions
   login: (data: LoginRequest) => Promise<void>;
@@ -21,10 +22,11 @@ interface AuthState {
   reset: () => void;
 }
 
-export const useAuthStore = create<AuthState>((set) => ({
+export const useAuthStore = create<AuthState>((set, get) => ({
   user: null,
   isAuthenticated: false,
   isLoading: true, // Start as true to check auth on app init
+  isLoggingOut: false,
 
   login: async (data: LoginRequest) => {
     const response = await loginService(data);
@@ -75,15 +77,23 @@ export const useAuthStore = create<AuthState>((set) => ({
   },
 
   logout: async () => {
+    if (get().isLoggingOut) return;
+    set({ isLoggingOut: true });
     try {
       await logoutService();
     } catch {
       // Even if API fails, clear local state
     } finally {
+      try {
+        localStorage.removeItem('patient_phone');
+      } catch {
+        // ignore storage errors
+      }
       set({
         user: null,
         isAuthenticated: false,
         isLoading: false,
+        isLoggingOut: false,
       });
     }
   },
@@ -131,6 +141,7 @@ export const useAuthStore = create<AuthState>((set) => ({
       user: null,
       isAuthenticated: false,
       isLoading: false,
+      isLoggingOut: false,
     });
   },
 }));

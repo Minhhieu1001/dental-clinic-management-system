@@ -26,6 +26,7 @@ import { getEmployeeById } from '../../../services/employee.service';
 import { getRegisteredPatients } from '../../../services/patient.service';
 import { useAuth } from '../../../hooks/useAuth';
 import { useChatWebSocket } from '../../../hooks/useWebSocket';
+import Loading from '../../../components/ui/Loading';
 
 export default function Consultation() {
   const { user } = useAuth();
@@ -38,41 +39,103 @@ export default function Consultation() {
   const [inputMessage, setInputMessage] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [filterType, setFilterType] = useState('ALL'); // 'ALL' | 'UNREAD'
-  const [loading, setLoading] = useState(true);
+  const [initialLoading, setInitialLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
+  const [loadingMessages, setLoadingMessages] = useState(false);
   const [sending, setSending] = useState(false);
   const [showMobileList, setShowMobileList] = useState(true);
   const [isStickerModalOpen, setIsStickerModalOpen] = useState(false);
 
   const messagesEndRef = useRef(null);
   const inputRef = useRef(null);
-
-  // 1. Tải thông tin nhân viên đang đăng nhập để lấy đúng duy nhất 1 chi nhánh của nhân viên
-  useEffect(() => {
-    let isMounted = true;
-    async function loadEmployeeBranch() {
-      if (!user?.employeeId) return;
-      try {
-        const emp = await getEmployeeById(user.employeeId);
-        if (isMounted && emp) {
-          setEmployeeProfile(emp);
-        }
-      } catch (err) {
-        console.error('Lỗi tải thông tin nhân viên:', err);
-      }
-    }
-    loadEmployeeBranch();
-    return () => {
-      isMounted = false;
-    };
-  }, [user?.employeeId]);
+  const initialLoadedRoomIdRef = useRef(null);
+  const messageLoadSeqRef = useRef(0);
 
   const currentBranchId = employeeProfile?.branchId;
   const currentBranchName = employeeProfile?.branchName;
   const employeeName = user?.username;
 
-  // 2. Tải danh sách phòng chat của chi nhánh và các bệnh nhân đã đăng ký tài khoản
+  // 1. Khởi tạo đầy đủ dữ liệu trang Tư vấn (nhân viên -> phòng chat + bệnh nhân -> tin nhắn phòng đầu tiên)
+  useEffect(() => {
+    let isMounted = true;
+
+    async function bootstrapConsultation() {
+      setInitialLoading(true);
+      try {
+        if (!user?.employeeId) return;
+
+        const emp = await getEmployeeById(user.employeeId);
+        if (!isMounted || !emp) return;
+        setEmployeeProfile(emp);
+
+        if (!emp.branchId) return;
+
+        const [roomsRes, patientsRes] = await Promise.allSettled([
+          chatService.getRoomsByBranch(emp.branchId),
+          getRegisteredPatients(),
+        ]);
+        if (!isMounted) return;
+
+        const roomsList =
+          roomsRes.status === 'fulfilled' && Array.isArray(roomsRes.value) ? roomsRes.value : [];
+        if (roomsRes.status === 'rejected') {
+          console.error('Lỗi tải danh sách phòng chat:', roomsRes.reason);
+        }
+
+        const patientsList =
+          patientsRes.status === 'fulfilled' && Array.isArray(patientsRes.value)
+            ? patientsRes.value.filter(
+              (p) => p?.id && p.accountStatus !== 'BLOCK' && p.accountStatus !== 'INACTIVE'
+            )
+            : [];
+        if (patientsRes.status === 'rejected') {
+          console.error('Lỗi tải danh sách tài khoản bệnh nhân:', patientsRes.reason);
+        }
+
+        const firstRoom = roomsList.length > 0 ? roomsList[0] : null;
+        let firstRoomMessages = [];
+
+        if (firstRoom?.id) {
+          try {
+            const msgs = await chatService.getMessagesByRoom(firstRoom.id);
+            if (!isMounted) return;
+            firstRoomMessages = Array.isArray(msgs) ? msgs : [];
+            chatService.markAsRead(firstRoom.id, 'EMPLOYEE').catch(console.error);
+          } catch (err) {
+            console.error('Lỗi tải tin nhắn:', err);
+          }
+        }
+
+        if (!isMounted) return;
+
+        const updatedRooms = firstRoom?.id
+          ? roomsList.map((r) => (r.id === firstRoom.id ? { ...r, unreadCount: 0 } : r))
+          : roomsList;
+
+        initialLoadedRoomIdRef.current = firstRoom?.id || null;
+        setRooms(updatedRooms);
+        setRegisteredPatients(patientsList);
+        setSelectedRoom(firstRoom);
+        setMessages(firstRoomMessages);
+      } catch (err) {
+        console.error('Lỗi tải thông tin tư vấn:', err);
+      } finally {
+        if (isMounted) {
+          setInitialLoading(false);
+        }
+      }
+    }
+
+    bootstrapConsultation();
+    return () => {
+      isMounted = false;
+    };
+  }, [user?.employeeId]);
+
+  // 2. Làm mới danh sách phòng chat của chi nhánh và các bệnh nhân đã đăng ký tài khoản
   const fetchRooms = useCallback(async () => {
     if (!currentBranchId) return;
+    setLoading(true);
     try {
       const [roomsRes, patientsRes] = await Promise.allSettled([
         chatService.getRoomsByBranch(currentBranchId),
@@ -111,36 +174,39 @@ export default function Consultation() {
   }, [currentBranchId]);
 
   const handleRefresh = () => {
-    setLoading(true);
     fetchRooms();
   };
-
-  useEffect(() => {
-    if (!currentBranchId) return;
-    const timer = setTimeout(() => {
-      setLoading(true);
-      fetchRooms();
-    }, 0);
-    return () => clearTimeout(timer);
-  }, [currentBranchId, fetchRooms]);
 
   // 3. Tải tin nhắn khi đổi phòng
   useEffect(() => {
     if (!selectedRoom?.id) return;
+    if (initialLoadedRoomIdRef.current && initialLoadedRoomIdRef.current === selectedRoom.id) {
+      initialLoadedRoomIdRef.current = null;
+      return;
+    }
+
     let isMounted = true;
+    const reqSeq = ++messageLoadSeqRef.current;
+    setLoadingMessages(true);
+    setMessages([]);
 
     chatService
       .getMessagesByRoom(selectedRoom.id)
       .then((msgs) => {
-        if (isMounted) {
-          setMessages(msgs);
+        if (isMounted && reqSeq === messageLoadSeqRef.current) {
+          setMessages(Array.isArray(msgs) ? msgs : []);
           chatService.markAsRead(selectedRoom.id, 'EMPLOYEE').catch(console.error);
           setRooms((prev) =>
             prev.map((r) => (r.id === selectedRoom.id ? { ...r, unreadCount: 0 } : r))
           );
         }
       })
-      .catch((err) => console.error('Lỗi tải tin nhắn:', err));
+      .catch((err) => console.error('Lỗi tải tin nhắn:', err))
+      .finally(() => {
+        if (isMounted && reqSeq === messageLoadSeqRef.current) {
+          setLoadingMessages(false);
+        }
+      });
 
     return () => {
       isMounted = false;
@@ -361,6 +427,18 @@ export default function Consultation() {
     'Dạ phòng khám mở cửa từ 8:00 đến 20:00 tất cả các ngày trong tuần bạn nhé!',
   ];
 
+  if (initialLoading) {
+    return (
+      <div className="flex flex-col items-center justify-center h-[calc(100vh-80px)] bg-white rounded-xl overflow-hidden shadow-xs border border-slate-200">
+        <Loading
+          size="lg"
+          title="Đang tải dữ liệu tư vấn..."
+          subtitle="Đang kết nối chi nhánh, danh sách bệnh nhân và phòng chat"
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-col h-[calc(100vh-80px)] bg-slate-100 rounded-xl overflow-hidden shadow-xs border border-slate-200">
       {/* Top Banner Header: Branch Indicator (Cố định theo chi nhánh nhân viên đang đăng nhập, KHÔNG dùng selectbox) */}
@@ -449,7 +527,15 @@ export default function Consultation() {
           </div>
 
           {/* Rooms Scroll List */}
-          <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
+          <div className="relative flex-1 overflow-y-auto divide-y divide-slate-100">
+            {loading && (
+              <Loading
+                overlay
+                size="sm"
+                title="Đang tải danh sách phòng chat..."
+                subtitle="Vui lòng đợi trong giây lát"
+              />
+            )}
             {filteredRooms.length === 0 ? (
               <div className="p-8 text-center text-slate-400 text-xs">
                 <User size={24} className="mx-auto mb-2 text-slate-300" />
@@ -589,7 +675,15 @@ export default function Consultation() {
 
               {/* Chat Message Stream */}
               <div className="flex-1 overflow-y-auto p-4 space-y-3">
-                {messages.length === 0 ? (
+                {loadingMessages ? (
+                  <div className="h-full flex items-center justify-center">
+                    <Loading
+                      size="md"
+                      title="Đang tải tin nhắn..."
+                      subtitle="Vui lòng đợi trong giây lát"
+                    />
+                  </div>
+                ) : messages.length === 0 ? (
                   <div className="h-full flex flex-col items-center justify-center text-slate-400 text-xs">
                     <MessageSquare size={32} className="text-slate-300 mb-2" />
                     <p>Chưa có tin nhắn nào trong cuộc trò chuyện này.</p>

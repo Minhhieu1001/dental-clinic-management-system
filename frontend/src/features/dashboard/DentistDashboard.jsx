@@ -53,6 +53,8 @@ export default function DentistDashboard() {
   const [inventoryList, setInventoryList] = useState([]);
   const [loading, setLoading] = useState(true);
   const [actionLoadingId, setActionLoadingId] = useState(null);
+  const [loadingActionIds, setLoadingActionIds] = useState(() => new Set());
+  const actionInFlightRef = useRef(new Set());
   const [callInAppointment, setCallInAppointment] = useState(null);
   const [rooms, setRooms] = useState([]);
   const [callInForm, setCallInForm] = useState({ roomId: '', notes: '' });
@@ -186,28 +188,64 @@ export default function DentistDashboard() {
   // update table
   useWebSocket(handleRealtimeAppointment, null);
 
+  const startRowActionLoading = useCallback((appointmentId) => {
+    actionInFlightRef.current.add(appointmentId);
+    setActionLoadingId(appointmentId);
+    setLoadingActionIds((prev) => {
+      const next = new Set(prev);
+      next.add(appointmentId);
+      return next;
+    });
+  }, []);
+
+  const stopRowActionLoading = useCallback((appointmentId) => {
+    actionInFlightRef.current.delete(appointmentId);
+    setActionLoadingId((prev) => (prev === appointmentId ? null : prev));
+    setLoadingActionIds((prev) => {
+      if (!prev.has(appointmentId)) return prev;
+      const next = new Set(prev);
+      next.delete(appointmentId);
+      return next;
+    });
+  }, []);
+
   // Handle status update
   const handleStatusChange = async (appointmentId, newStatus) => {
-    setActionLoadingId(appointmentId);
+    if (!appointmentId || actionInFlightRef.current.has(appointmentId)) return;
+    startRowActionLoading(appointmentId);
     try {
-      if (appointmentId && !String(appointmentId).startsWith('mock-')) {
-        await updateAppointment(appointmentId, { status: newStatus }).catch((err) => {
-          console.warn('Cập nhật trạng thái API:', err);
-        });
+      let updatedFromApi = null;
+      if (!String(appointmentId).startsWith('mock-')) {
+        updatedFromApi = await updateAppointment(appointmentId, { status: newStatus });
       }
-      setAppointments((prev) =>
-        prev.map((apt) => (apt.id === appointmentId ? { ...apt, status: newStatus } : apt))
+      const applyUpdate = (list) =>
+        list.map((apt) =>
+          apt.id === appointmentId
+            ? { ...apt, ...(updatedFromApi || {}), status: newStatus }
+            : apt
+        );
+      setAppointments(applyUpdate);
+      setSummaryAppointments(applyUpdate);
+      setSelectedPatientCard((prev) =>
+        prev && prev.id === appointmentId
+          ? { ...prev, ...(updatedFromApi || {}), status: newStatus }
+          : prev
       );
-
+      if (newStatus === 'COMPLETED') {
+        toast.success('Đã hoàn tất ca khám thành công.');
+      }
     } catch (err) {
       console.warn('Lỗi khi cập nhật trạng thái:', err);
+      toast.error(err?.response?.data?.message || 'Không thể cập nhật trạng thái lịch hẹn.');
     } finally {
-      setActionLoadingId(null);
+      stopRowActionLoading(appointmentId);
     }
   };
 
   // 1. Call patient into examination room (WAITING -> CALLED)
   const handleCallIn = async (apt) => {
+    if (!apt?.id || actionInFlightRef.current.has(apt.id)) return;
+    startRowActionLoading(apt.id);
     try {
       const roomResponse = apt.branchId ? await getRooms(apt.branchId) : [];
       const roomList = Array.isArray(roomResponse?.data)
@@ -225,6 +263,8 @@ export default function DentistDashboard() {
     } catch (err) {
       console.error('Lỗi khi tải danh sách phòng khám:', err);
       toast.error('Không thể tải danh sách phòng khám.');
+    } finally {
+      stopRowActionLoading(apt.id);
     }
   };
 
@@ -255,8 +295,12 @@ export default function DentistDashboard() {
         }
       }
 
-      setAppointments((prev) =>
-        prev.map((item) => (item.id === callInAppointment.id ? updatedAppointment : item))
+      const applyCallIn = (list) =>
+        list.map((item) => (item.id === callInAppointment.id ? updatedAppointment : item));
+      setAppointments(applyCallIn);
+      setSummaryAppointments(applyCallIn);
+      setSelectedPatientCard((prev) =>
+        prev && prev.id === callInAppointment.id ? updatedAppointment : prev
       );
       setIsCallInModalOpen(false);
       setCallInAppointment(null);
@@ -271,20 +315,27 @@ export default function DentistDashboard() {
 
   // 2. Start Treatment (CALLED -> IN_PROGRESS)
   const handleStartTreatment = async (apt) => {
-    setActionLoadingId(apt.id);
+    if (!apt?.id || actionInFlightRef.current.has(apt.id)) return;
+    startRowActionLoading(apt.id);
     try {
-      if (apt.id && !String(apt.id).startsWith('mock-')) {
-        await updateAppointment(apt.id, { status: 'IN_PROGRESS' }).catch((err) =>
-          console.warn('Lỗi API cập nhật trạng thái:', err)
-        );
+      let updatedFromApi = null;
+      if (!String(apt.id).startsWith('mock-')) {
+        updatedFromApi = await updateAppointment(apt.id, { status: 'IN_PROGRESS' });
       }
-      setAppointments((prev) =>
-        prev.map((item) => (item.id === apt.id ? { ...item, status: 'IN_PROGRESS' } : item))
+      const applyStart = (list) =>
+        list.map((item) =>
+          item.id === apt.id ? { ...item, ...(updatedFromApi || {}), status: 'IN_PROGRESS' } : item
+        );
+      setAppointments(applyStart);
+      setSummaryAppointments(applyStart);
+      setSelectedPatientCard((prev) =>
+        prev && prev.id === apt.id ? { ...prev, ...(updatedFromApi || {}), status: 'IN_PROGRESS' } : prev
       );
     } catch (err) {
       console.warn('Lỗi khi bắt đầu điều trị:', err);
+      toast.error(err?.response?.data?.message || 'Không thể bắt đầu điều trị.');
     } finally {
-      setActionLoadingId(null);
+      stopRowActionLoading(apt.id);
     }
   };
 
@@ -566,6 +617,7 @@ export default function DentistDashboard() {
           activePatientInfo={activePatientInfo}
           onSelectPatient={setSelectedPatientCard}
           actionLoadingId={actionLoadingId}
+          loadingActionIds={loadingActionIds}
           onCallIn={handleCallIn}
           onStartTreatment={handleStartTreatment}
           onOpenExamModal={handleOpenExamModal}

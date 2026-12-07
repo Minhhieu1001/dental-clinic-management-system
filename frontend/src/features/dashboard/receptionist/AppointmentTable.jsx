@@ -50,6 +50,16 @@ const formatDisplayDate = (dateVal, timeVal) => {
   return '';
 };
 
+const formatDentistNameOnly = (name) => {
+  if (!name) return 'Chưa phân công';
+  const raw = String(name).trim();
+  if (!raw || raw === 'Chưa phân công') return 'Chưa phân công';
+  const cleaned = raw
+    .replace(/^(?:(?:PGS|GS|TS|ThS|BSCKII|BSCKI|BS|CKII|CKI|CK2|CK1|Dr)(?:\.\s*|\s+))+/i, '')
+    .trim();
+  return cleaned || raw;
+};
+
 const formatRoomDisplay = (room) => {
   if (!room) return 'Chưa xếp phòng';
   const str = String(room).trim();
@@ -58,22 +68,28 @@ const formatRoomDisplay = (room) => {
   return `Phòng ${str}`;
 };
 
-const isReschedulableStatus = (status) => {
-  if (!status) return true;
-  const s = String(status).toUpperCase();
-  return s === 'CONFIRMED' || s === 'PENDING' || status === 'not-arrived';
+const isAppointmentCheckedIn = (apt) => {
+  if (!apt) return false;
+  if (apt.isCheck === true) return true;
+  const s = String(apt.rawStatus || apt.status || '').toUpperCase();
+  return (
+    s === 'WAITING' ||
+    s === 'CALLED' ||
+    s === 'IN_PROGRESS' ||
+    s === 'IN-PROGRESS' ||
+    s === 'COMPLETED'
+  );
 };
 
-const isWithinOneHourOfCreation = (createdAt) => {
-  if (!createdAt) return true;
-  try {
-    const createdTime = new Date(createdAt).getTime();
-    if (isNaN(createdTime)) return true;
-    const now = Date.now();
-    return (now - createdTime) <= 60 * 60 * 1000;
-  } catch (e) {
-    return true;
-  }
+const isAppointmentCancelled = (apt) => {
+  if (!apt) return false;
+  const s = String(apt.rawStatus || apt.status || '').toUpperCase();
+  return s === 'CANCELLED' || s === 'REJECTED';
+};
+
+const isReschedulableStatus = (apt) => {
+  if (!apt) return true;
+  return !isAppointmentCheckedIn(apt) && !isAppointmentCancelled(apt);
 };
 
 export default function AppointmentTable({ appointments, onRefresh, onUpdateAppointment, onOpenEditModal, onOpenCreateModal, appointmentDate, onAppointmentDateChange, appointmentsLoading = false, appointmentsError = null, appointmentSearch, onSearchAppointments }) {
@@ -246,14 +262,12 @@ export default function AppointmentTable({ appointments, onRefresh, onUpdateAppo
 
     const aptData = localAppointments.find((a) => a.id === targetId);
     if (aptData) {
-      const st = aptData.rawStatus || aptData.status;
-      if (!isReschedulableStatus(st)) {
-        toast.error('Lịch hẹn này đã check-in (Đang chờ khám / Đã khám), không thể đổi lịch nữa!');
+      if (isAppointmentCancelled(aptData)) {
+        toast.error('Lịch hẹn này đã bị hủy, không thể đổi lịch!');
         return;
       }
-
-      if (aptData.createdAt && !isWithinOneHourOfCreation(aptData.createdAt)) {
-        toast.error('Lịch hẹn chỉ được phép sửa trong vòng 1 giờ kể từ thời điểm tạo (createdAt). Đã quá 1 giờ, không thể sửa!');
+      if (!isReschedulableStatus(aptData)) {
+        toast.error('Lịch hẹn này đã check-in (Đang chờ khám / Đã khám), không thể đổi lịch nữa!');
         return;
       }
     }
@@ -264,8 +278,12 @@ export default function AppointmentTable({ appointments, onRefresh, onUpdateAppo
         const fetched = await getAppointmentById(targetId).catch(() => null);
         if (fetched) {
           fullAptData = { ...fullAptData, ...fetched };
-          if (fullAptData.createdAt && !isWithinOneHourOfCreation(fullAptData.createdAt)) {
-            toast.error('Lịch hẹn chỉ được phép sửa trong vòng 1 giờ kể từ thời điểm tạo (createdAt). Đã quá 1 giờ, không thể sửa!');
+          if (isAppointmentCancelled(fullAptData)) {
+            toast.error('Lịch hẹn này đã bị hủy, không thể đổi lịch!');
+            return;
+          }
+          if (!isReschedulableStatus(fullAptData)) {
+            toast.error('Lịch hẹn này đã check-in (Đang chờ khám / Đã khám), không thể đổi lịch nữa!');
             return;
           }
         }
@@ -385,19 +403,9 @@ export default function AppointmentTable({ appointments, onRefresh, onUpdateAppo
   };
 
   const selectedApt = localAppointments.find((a) => a.id === selectedAptId);
-  const isSelectedCheckedIn = selectedApt && (
-    selectedApt.status === 'WAITING' || selectedApt.status === 'waiting' ||
-    selectedApt.status === 'CALLED' || selectedApt.status === 'called' ||
-    selectedApt.status === 'IN_PROGRESS' || selectedApt.status === 'in-progress' ||
-    selectedApt.status === 'COMPLETED' || selectedApt.status === 'completed'
-  );
-  const isSelectedCancelled = selectedApt && (
-    selectedApt.status === 'CANCELLED' || selectedApt.status === 'cancelled' || selectedApt.rawStatus === 'CANCELLED'
-  );
-  const isSelectedOverOneHour = Boolean(
-    selectedApt && selectedApt.createdAt && !isWithinOneHourOfCreation(selectedApt.createdAt)
-  );
-  const isRescheduleDisabled = isSelectedCheckedIn || isSelectedCancelled || isSelectedOverOneHour;
+  const isSelectedCheckedIn = isAppointmentCheckedIn(selectedApt);
+  const isSelectedCancelled = isAppointmentCancelled(selectedApt);
+  const isRescheduleDisabled = isSelectedCheckedIn || isSelectedCancelled;
 
   return (
     <div className="rounded-[4px] border border-slate-200 bg-white">
@@ -466,11 +474,9 @@ export default function AppointmentTable({ appointments, onRefresh, onUpdateAppo
                 ? 'Lịch hẹn đã check-in (Đang chờ khám), không thể đổi lịch'
                 : isSelectedCancelled
                   ? 'Lịch hẹn đã bị hủy, không thể đổi lịch'
-                  : isSelectedOverOneHour
-                    ? 'Lịch hẹn đã quá 1 giờ kể từ thời điểm tạo (createdAt), không được phép chỉnh sửa'
-                    : selectedAptId
-                      ? 'Bấm Đổi lịch để chỉnh sửa ca khám này'
-                      : 'Chọn 1 dòng và bấm Đổi lịch để chỉnh sửa'
+                  : selectedAptId
+                    ? 'Bấm Đổi lịch để chỉnh sửa ca khám này'
+                    : 'Chọn 1 dòng và bấm Đổi lịch để chỉnh sửa'
             }
           >
             <Calendar size={13} />
@@ -549,14 +555,14 @@ export default function AppointmentTable({ appointments, onRefresh, onUpdateAppo
       </form>
 
       {/* Table */}
-      <div className="overflow-x-auto">
-        <table className="w-full table-fixed min-w-[720px]">
+      <div className="overflow-x-auto no-scrollbar">
+        <table className="w-full table-fixed min-w-[820px]">
           <thead>
             <tr className="border-b border-slate-100 bg-slate-50/60 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
               <th className="w-[105px] px-3.5 py-2.5 text-left">Thời gian</th>
               <th className="w-[18%] px-3.5 py-2.5 text-left">Bệnh nhân</th>
-              <th className="w-[30%] px-3.5 py-2.5 text-left">Dịch vụ</th>
-              <th className="w-[20%] px-3.5 py-2.5 text-left">Bác sĩ</th>
+              <th className="w-[28%] px-3.5 py-2.5 text-left">Dịch vụ</th>
+              <th className="w-[165px] px-3.5 py-2.5 text-left">Bác sĩ</th>
               <th className="w-[130px] px-3.5 py-2.5 text-left">Trạng thái</th>
               <th className="w-[80px] px-3 py-2.5 text-center">Ghi chú</th>
             </tr>
@@ -618,10 +624,13 @@ export default function AppointmentTable({ appointments, onRefresh, onUpdateAppo
                   </td>
 
                   {/* Dentist */}
-                  <td className="px-3.5 py-2.5 overflow-hidden">
-                    <span className="text-[13px] text-slate-600 block truncate" title={apt.dentist}>
-                      {apt.dentist || 'Chưa phân công'}
-                    </span>
+                  <td className="px-3.5 py-2.5 whitespace-nowrap">
+                    <div
+                      className="overflow-x-auto no-scrollbar whitespace-nowrap text-[13px] text-slate-600"
+                      title={formatDentistNameOnly(apt.dentist)}
+                    >
+                      {formatDentistNameOnly(apt.dentist)}
+                    </div>
                   </td>
 
                   {/* Status & Room */}

@@ -1,13 +1,25 @@
-import React from 'react';
-import { Phone, Search, RefreshCw, X, RotateCcw } from 'lucide-react';
+import { useState, useRef, useEffect, useCallback } from 'react';
+import { createPortal } from 'react-dom';
+import { Phone, Search, RefreshCw, X, RotateCcw, ChevronDown, Check } from 'lucide-react';
+import { getPatients } from '../../../services/patient.service';
+import Loading from '../Loading';
+
+const formatPatientOptionLabel = (p) => {
+  if (!p) return '';
+  const phoneStr = p.phone || p.phoneNumber || p.user?.phone || 'Chưa có SĐT';
+  const codeStr = p.patientCode ? ` (${p.patientCode})` : '';
+  const nameStr = p.fullName || p.patientName || p.name || p.user?.fullName || 'Bệnh nhân';
+  return `${phoneStr} — ${nameStr}${codeStr}`;
+};
 
 /**
  * PatientSearchBar - Component tìm kiếm và chọn nhanh bệnh nhân dùng chung
- * Tái sử dụng ở Khám bệnh (Clinical Examination), Kế hoạch điều trị (Treatment Plans), Hồ sơ bệnh án (Medical Records)...
+ * Chỉ gọi API tải danh sách bệnh nhân khi người dùng bấm mở selectbox (kèm trạng thái Loading).
  */
 export default function PatientSearchBar({
   patientOptions = [],
   loadingPatientOptions = false,
+  onLoadPatientOptions = null,
   selectedPatient = null,
   selectedPatientId = null,
   onSelectPatient,
@@ -25,6 +37,19 @@ export default function PatientSearchBar({
   showBorder = true,
   hideLabels = false,
 }) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [internalOptions, setInternalOptions] = useState([]);
+  const [internalLoading, setInternalLoading] = useState(false);
+  const [dropdownStyle, setDropdownStyle] = useState(null);
+
+  const triggerRef = useRef(null);
+  const dropdownRef = useRef(null);
+  const hasLoadedRef = useRef(false);
+  const inFlightRef = useRef(false);
+
+  const effectiveOptions = patientOptions.length > 0 ? patientOptions : internalOptions;
+  const isLoadingOptions = Boolean(loadingPatientOptions || internalLoading);
+
   const currentVal =
     selectedPatientId ||
     selectedPatient?.id ||
@@ -33,21 +58,131 @@ export default function PatientSearchBar({
 
   const isPatientActive = Boolean(hasPatient || selectedPatient || selectedPatientId);
 
-  const handleDropdownChange = (e) => {
-    const val = e.target.value;
-    if (!val) {
+  const matchedOption = currentVal
+    ? effectiveOptions.find(
+        (p) =>
+          String(p.id) === String(currentVal) ||
+          String(p.patientCode) === String(currentVal)
+      )
+    : null;
+
+  const displaySelectedLabel = matchedOption
+    ? formatPatientOptionLabel(matchedOption)
+    : selectedPatient && (selectedPatient.fullName || selectedPatient.patientName || selectedPatient.patientCode)
+      ? formatPatientOptionLabel(selectedPatient)
+      : '';
+
+  const updateDropdownPosition = useCallback(() => {
+    if (!triggerRef.current) return;
+    const rect = triggerRef.current.getBoundingClientRect();
+    const viewportHeight = window.innerHeight;
+    const viewportWidth = window.innerWidth;
+    const spaceBelow = viewportHeight - rect.bottom - 12;
+    const spaceAbove = rect.top - 12;
+    const preferredHeight = 320;
+    const openUpward = spaceBelow < 200 && spaceAbove > spaceBelow;
+    const maxHeight = Math.max(160, Math.min(preferredHeight, openUpward ? spaceAbove : spaceBelow));
+    const width = Math.min(Math.max(rect.width, 320), viewportWidth - 16);
+    const left = Math.min(Math.max(8, rect.left), viewportWidth - width - 8);
+
+    setDropdownStyle({
+      position: 'fixed',
+      left,
+      width,
+      ...(openUpward
+        ? { bottom: viewportHeight - rect.top + 4 }
+        : { top: rect.bottom + 4 }),
+      maxHeight,
+      zIndex: 9999,
+    });
+  }, []);
+
+  const fetchOptionsOnDemand = useCallback(async () => {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
+    setInternalLoading(true);
+    try {
+      if (onLoadPatientOptions) {
+        const res = await onLoadPatientOptions();
+        if (Array.isArray(res)) {
+          setInternalOptions(res);
+        }
+      } else {
+        const res = await getPatients();
+        const raw = Array.isArray(res) ? res : res?.data || res?.result || [];
+        setInternalOptions(Array.isArray(raw) ? raw : []);
+      }
+      hasLoadedRef.current = true;
+    } catch (err) {
+      console.warn('Lỗi tải danh sách bệnh nhân:', err);
+    } finally {
+      inFlightRef.current = false;
+      setInternalLoading(false);
+    }
+  }, [onLoadPatientOptions]);
+
+  const handleToggleDropdown = () => {
+    if (isOpen) {
+      setIsOpen(false);
+      return;
+    }
+    updateDropdownPosition();
+    setIsOpen(true);
+    if (!hasLoadedRef.current && effectiveOptions.length === 0 && !isLoadingOptions) {
+      fetchOptionsOnDemand();
+    }
+  };
+
+  useEffect(() => {
+    if (!isOpen) return;
+
+    updateDropdownPosition();
+
+    const handleClickOutside = (e) => {
+      if (
+        triggerRef.current &&
+        !triggerRef.current.contains(e.target) &&
+        dropdownRef.current &&
+        !dropdownRef.current.contains(e.target)
+      ) {
+        setIsOpen(false);
+      }
+    };
+
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setIsOpen(false);
+      }
+    };
+
+    const handleReposition = (e) => {
+      if (dropdownRef.current && dropdownRef.current.contains(e.target)) {
+        return;
+      }
+      updateDropdownPosition();
+    };
+
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('resize', handleReposition);
+    window.addEventListener('scroll', handleReposition, true);
+
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('resize', handleReposition);
+      window.removeEventListener('scroll', handleReposition, true);
+    };
+  }, [isOpen, updateDropdownPosition]);
+
+  const handleSelectOption = (patientItem) => {
+    setIsOpen(false);
+    if (!patientItem) {
       if (onClearPatient) onClearPatient();
       return;
     }
-
-    const found = patientOptions.find(
-      (p) =>
-        String(p.id) === String(val) ||
-        String(p.patientCode) === String(val)
-    );
-
-    if (found && onSelectPatient) {
-      onSelectPatient(found);
+    if (onSelectPatient) {
+      onSelectPatient(patientItem);
     }
   };
 
@@ -65,44 +200,138 @@ export default function PatientSearchBar({
   return (
     <div className={`${basePaddingClass} ${baseBgClass} ${borderClass} ${className}`}>
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-        {/* Dropdown chọn nhanh bệnh nhân */}
+        {/* Selectbox chọn nhanh bệnh nhân (chỉ gọi API khi bấm mở) */}
         <div className="w-full sm:w-[320px] md:w-[380px] shrink-0">
           {!hideLabels && selectLabel && (
             <label className="block text-[11px] font-bold text-slate-700 mb-1 flex items-center gap-1">
               <Phone size={12} className="text-teal-700" />
               <span>{selectLabel}</span>
-              {loadingPatientOptions && (
+              {isLoadingOptions && (
                 <RefreshCw size={11} className="animate-spin text-teal-700 ml-1" />
               )}
             </label>
           )}
-          <select
-            value={currentVal}
-            disabled={loadingPatientOptions}
-            onChange={handleDropdownChange}
-            className="w-full rounded-sm border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 focus:border-teal-600 focus:ring-1 focus:ring-teal-500 cursor-pointer shadow-2xs truncate transition-all disabled:opacity-60"
-          >
-            <option value="">
-              {loadingPatientOptions
-                ? '-- Đang tải danh sách bệnh nhân... --'
-                : selectPlaceholder}
-            </option>
-            {patientOptions.map((p) => {
-              const phoneStr =
-                p.phone || p.phoneNumber || p.user?.phone || 'Chưa có SĐT';
-              const codeStr = p.patientCode ? ` (${p.patientCode})` : '';
-              const nameStr =
-                p.fullName || p.patientName || p.user?.fullName || 'Bệnh nhân';
-              const keyVal = p.id || p.patientCode;
 
-              return (
-                <option key={keyVal} value={keyVal}>
-                  {phoneStr} — {nameStr}
-                  {codeStr}
-                </option>
-              );
-            })}
-          </select>
+          <button
+            ref={triggerRef}
+            type="button"
+            onClick={handleToggleDropdown}
+            aria-haspopup="listbox"
+            aria-expanded={isOpen}
+            className={`w-full flex items-center justify-between gap-2 rounded-sm border bg-white px-3 py-1.5 text-left text-xs font-semibold shadow-2xs transition-all cursor-pointer h-[32px] ${
+              isOpen
+                ? 'border-teal-600 ring-1 ring-teal-500 text-slate-900'
+                : 'border-slate-300 text-slate-800 hover:border-slate-400'
+            }`}
+          >
+            <span className={`truncate ${displaySelectedLabel ? 'text-slate-800' : 'text-slate-500'}`}>
+              {displaySelectedLabel || selectPlaceholder}
+            </span>
+            {isLoadingOptions ? (
+              <RefreshCw size={13} className="animate-spin text-teal-700 shrink-0" />
+            ) : (
+              <ChevronDown
+                size={14}
+                className={`text-slate-500 shrink-0 transition-transform duration-150 ${
+                  isOpen ? 'rotate-180 text-teal-700' : ''
+                }`}
+              />
+            )}
+          </button>
+
+          {isOpen &&
+            dropdownStyle &&
+            createPortal(
+              <div
+                ref={dropdownRef}
+                role="listbox"
+                style={dropdownStyle}
+                className="flex flex-col rounded-lg border border-slate-200 bg-white shadow-xl overflow-hidden"
+              >
+                {isLoadingOptions ? (
+                  <div className="py-2">
+                    <Loading
+                      size="sm"
+                      title="Đang tải danh sách bệnh nhân..."
+                      subtitle="Vui lòng đợi trong giây lát"
+                    />
+                  </div>
+                ) : (
+                  <>
+                    <div className="flex items-center justify-between px-3 py-1.5 bg-slate-50 border-b border-slate-100 text-[11px] shrink-0">
+                      <span className="font-semibold text-slate-500">
+                        Danh sách bệnh nhân ({effectiveOptions.length})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          fetchOptionsOnDemand();
+                        }}
+                        className="inline-flex items-center gap-1 text-teal-700 hover:text-teal-900 font-semibold cursor-pointer"
+                        title="Làm mới danh sách bệnh nhân"
+                      >
+                        <RefreshCw size={11} />
+                        <span>Làm mới</span>
+                      </button>
+                    </div>
+
+                    <div className="overflow-y-auto py-1 flex-1">
+                      <button
+                        type="button"
+                        role="option"
+                        aria-selected={!currentVal}
+                        onClick={() => handleSelectOption(null)}
+                        className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-left text-xs transition-colors cursor-pointer ${
+                          !currentVal
+                            ? 'bg-teal-50/70 text-teal-800 font-semibold'
+                            : 'text-slate-500 hover:bg-slate-50'
+                        }`}
+                      >
+                        <span className="truncate">{selectPlaceholder}</span>
+                        {!currentVal && <Check size={13} className="text-teal-700 shrink-0" />}
+                      </button>
+
+                      {effectiveOptions.length === 0 ? (
+                        <div className="px-3 py-6 text-center text-xs text-slate-400">
+                          Chưa có dữ liệu bệnh nhân.
+                        </div>
+                      ) : (
+                        effectiveOptions.map((p) => {
+                          const keyVal = p.id || p.patientCode;
+                          const isSelected =
+                            Boolean(currentVal) &&
+                            (String(p.id) === String(currentVal) ||
+                              String(p.patientCode) === String(currentVal));
+                          const label = formatPatientOptionLabel(p);
+
+                          return (
+                            <button
+                              key={keyVal}
+                              type="button"
+                              role="option"
+                              aria-selected={isSelected}
+                              onClick={() => handleSelectOption(p)}
+                              className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-left text-xs transition-colors cursor-pointer ${
+                                isSelected
+                                  ? 'bg-teal-50 text-teal-900 font-bold'
+                                  : 'text-slate-700 font-medium hover:bg-slate-50 hover:text-slate-900'
+                              }`}
+                            >
+                              <span className="truncate" title={label}>
+                                {label}
+                              </span>
+                              {isSelected && <Check size={13} className="text-teal-700 shrink-0" />}
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>,
+              document.body
+            )}
         </div>
 
         {/* Ô nhập SĐT tìm kiếm trực tiếp */}

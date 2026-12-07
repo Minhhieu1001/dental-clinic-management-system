@@ -1,21 +1,15 @@
-import React, { Component } from 'react';
+import { Component } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Stethoscope,
-  ChevronLeft,
   Phone,
   FileText,
   Sparkles,
   Activity,
   Save,
-  RefreshCw,
   Layers,
-  Search,
   UserSearch,
-  RotateCcw,
-  X,
-  Users,
   Lock,
 } from 'lucide-react';
 import { ClinicalExamProvider, useClinicalExam } from './ClinicalExamContext';
@@ -28,6 +22,7 @@ import MultiplePatientsModal from '../../components/common/MultiplePatientsModal
 import { ConfirmSaveDiagnosisModal } from './action/ConfirmSaveDiagnosisModal';
 import PatientSearchBar from '../../components/ui/search/PatientSearchBar';
 import XrayAiAnalysisModal from './action/XrayAiAnalysisModal';
+import Loading from '../../components/ui/Loading';
 
 class TabErrorBoundary extends Component {
   constructor(props) {
@@ -79,7 +74,6 @@ function ClinicalExaminationContent() {
     setActiveTab,
     examinedTeeth,
     selectedTooth,
-    mainDiagnosis,
     treatmentSessions,
     selectedSessionId,
     treatingDoctor,
@@ -102,6 +96,7 @@ function ClinicalExaminationContent() {
     searchingPhone,
     patientOptions,
     loadingPatientOptions,
+    loadPatientOptions,
     foundPatientsList,
     multiplePatientsModalOpen,
     setMultiplePatientsModalOpen,
@@ -153,8 +148,6 @@ function ClinicalExaminationContent() {
       id: 'diagnosis',
       label: 'Chẩn đoán của bác sĩ',
       icon: Stethoscope,
-      badge: mainDiagnosis || 'ICD-10',
-      badgeColor: 'bg-sky-50 text-sky-700 border-sky-200',
     },
   ];
 
@@ -175,7 +168,7 @@ function ClinicalExaminationContent() {
         <div className="flex items-center gap-2">
           <button
             type="button"
-            disabled={!hasPatient || !hasTreatmentSessions || isHistoricalSession}
+            disabled={!hasPatient || loadingPatient || !hasTreatmentSessions || isHistoricalSession}
             onClick={handleConfirmDiagnosis}
             className={`flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-bold transition-colors ${isHistoricalSession
               ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed'
@@ -195,7 +188,7 @@ function ClinicalExaminationContent() {
 
           <button
             type="button"
-            disabled={!hasPatient || !hasTreatmentSessions}
+            disabled={!hasPatient || loadingPatient || !hasTreatmentSessions}
             onClick={handleCreateTreatmentPlan}
             className="flex items-center gap-2 rounded-lg bg-teal-700 px-4 py-2 text-xs font-bold text-white shadow hover:bg-teal-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
             title={!hasTreatmentSessions ? 'Cần khởi tạo đợt điều trị trước khi tạo kế hoạch' : 'Tạo kế hoạch điều trị'}
@@ -212,6 +205,7 @@ function ClinicalExaminationContent() {
         <PatientSearchBar
           patientOptions={patientOptions}
           loadingPatientOptions={loadingPatientOptions}
+          onLoadPatientOptions={loadPatientOptions}
           selectedPatient={patient}
           onSelectPatient={handleSelectPatient}
           onClearPatient={handleClearPatient}
@@ -297,7 +291,7 @@ function ClinicalExaminationContent() {
       </div>
 
       {/* 2. Main Content Area: Empty State nếu chưa chọn bệnh nhân */}
-      {!hasPatient ? (
+      {!hasPatient && !loadingPatient ? (
         <div className="rounded-2xl border-2 border-dashed border-teal-200/80 bg-gradient-to-b from-teal-50/40 via-white to-slate-50/50 p-10 sm:p-14 text-center shadow-xs space-y-4 my-2">
           <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-teal-100 text-teal-800 shadow-xs border border-teal-200">
             <UserSearch size={32} />
@@ -321,10 +315,24 @@ function ClinicalExaminationContent() {
         </div>
       ) : (
         <>
-
-          {/* 2.5. Empty state khi chưa có đợt điều trị HOẶC Giao diện khám bệnh đầy đủ */}
+          {/* 2.5. Loading khi đang tải hồ sơ, Empty state khi chưa có đợt điều trị, hoặc Giao diện khám bệnh đầy đủ */}
           <AnimatePresence mode="wait">
-            {!hasTreatmentSessions ? (
+            {loadingPatient ? (
+              <motion.div
+                key="loading-sessions"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.18, ease: 'easeOut' }}
+                className="rounded-2xl border border-slate-200 bg-white shadow-2xs py-12"
+              >
+                <Loading
+                  size="lg"
+                  title={`Đang tải dữ liệu khám bệnh${patient?.fullName ? ` của ${patient.fullName}` : ''}...`}
+                  subtitle="Vui lòng đợi trong giây lát"
+                />
+              </motion.div>
+            ) : !hasTreatmentSessions ? (
               <motion.div
                 key="empty-sessions"
                 initial={{ opacity: 0, scale: 0.98 }}
@@ -443,14 +451,16 @@ function ClinicalExaminationContent() {
                             </span>
                           </div>
 
-                          <span
-                            className={`shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-bold border transition-colors ${isActive
-                              ? 'bg-white/20 text-white border-white/30'
-                              : tab.badgeColor
-                              }`}
-                          >
-                            {tab.badge}
-                          </span>
+                          {tab.badge && (
+                            <span
+                              className={`shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-bold border transition-colors ${isActive
+                                ? 'bg-white/20 text-white border-white/30'
+                                : tab.badgeColor
+                                }`}
+                            >
+                              {tab.badge}
+                            </span>
+                          )}
                         </button>
                       );
                     })}

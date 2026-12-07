@@ -13,6 +13,7 @@ import {
     MoreVertical,
     Pencil,
     Plus,
+    RefreshCw,
     RotateCcw,
     Search,
     ShieldCheck,
@@ -276,23 +277,7 @@ export default function DentistManagement() {
 
     return (
         <div className="space-y-5">
-            {loading ? (
-                <div className="flex flex-col justify-center items-center h-64 gap-3">
-                    <Loader2 className="h-9 w-9 animate-spin text-teal-600" />
-                    <p className="text-sm font-semibold text-slate-500">Đang tải danh sách bác sĩ...</p>
-                </div>
-            ) : error ? (
-                <div className="rounded-2xl border border-red-200 bg-red-50 p-6 text-center space-y-2">
-                    <p className="font-bold text-red-600">{error}</p>
-                    <button
-                        onClick={() => fetchData()}
-                        className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl text-xs font-bold transition-colors cursor-pointer"
-                    >
-                        Thử lại
-                    </button>
-                </div>
-            ) : (
-                <div className="flex flex-col space-y-5">
+            <div className="flex flex-col space-y-5">
                     {/* Thống kê nổi bật chuẩn màu thương hiệu Crown Dental */}
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                         <StatCard
@@ -454,7 +439,44 @@ export default function DentistManagement() {
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-slate-200">
-                                    {paginatedDentists.map((dentist, index) => (
+                                    {loading ? (
+                                        <tr>
+                                            <td colSpan={9} className="px-6 py-12 text-center text-slate-400">
+                                                <div className="flex flex-col items-center justify-center gap-2">
+                                                    <RefreshCw size={18} className="animate-spin text-teal-600" />
+                                                    <span className="text-xs font-medium text-slate-500">
+                                                        Đang tải danh sách bác sĩ từ hệ thống...
+                                                    </span>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    ) : error ? (
+                                        <tr>
+                                            <td colSpan={9} className="px-6 py-10 text-center">
+                                                <div className="flex flex-col items-center justify-center gap-2">
+                                                    <p className="font-bold text-red-600 text-xs">{error}</p>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => fetchData()}
+                                                        className="px-3.5 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded-md text-xs font-bold transition-colors cursor-pointer"
+                                                    >
+                                                        Thử lại
+                                                    </button>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    ) : paginatedDentists.length === 0 ? (
+                                        <tr>
+                                            <td colSpan={9} className="px-6 py-14 text-center text-slate-400">
+                                                <div className="flex flex-col items-center justify-center gap-1.5">
+                                                    <Users className="h-8 w-8 text-slate-300 stroke-[1.5]" />
+                                                    <p className="font-semibold text-slate-600 text-xs">Không tìm thấy bác sĩ phù hợp.</p>
+                                                    <p className="text-[11px] text-slate-400">Vui lòng thử thay đổi từ khóa hoặc bộ lọc chi nhánh, trạng thái.</p>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    ) : (
+                                        paginatedDentists.map((dentist, index) => (
                                         <tr
                                             key={dentist.id}
                                             onDoubleClick={() => handleViewDetail(dentist.id)}
@@ -514,18 +536,7 @@ export default function DentistManagement() {
                                                 </button>
                                             </td>
                                         </tr>
-                                    ))}
-
-                                    {paginatedDentists.length === 0 && (
-                                        <tr>
-                                            <td colSpan={9} className="px-6 py-14 text-center text-slate-400">
-                                                <div className="flex flex-col items-center justify-center gap-1.5">
-                                                    <Users className="h-8 w-8 text-slate-300 stroke-[1.5]" />
-                                                    <p className="font-semibold text-slate-600 text-xs">Không tìm thấy bác sĩ phù hợp.</p>
-                                                    <p className="text-[11px] text-slate-400">Vui lòng thử thay đổi từ khóa hoặc bộ lọc chi nhánh, trạng thái.</p>
-                                                </div>
-                                            </td>
-                                        </tr>
+                                        ))
                                     )}
                                 </tbody>
                             </table>
@@ -586,8 +597,7 @@ export default function DentistManagement() {
                         </div>
                     </div>
 
-                </div>
-            )}
+            </div>
 
             {/* Menu Thao tác xổ xuống (Dùng MUI Portal không bao giờ bị đè hay bị giấu dưới thanh cuộn) */}
             <Menu

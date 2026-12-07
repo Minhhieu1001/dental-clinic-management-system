@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useCallback } from 'react';
+import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -76,6 +76,7 @@ import {
 import { AddServiceModal } from '../treatment/action/AddServiceModal';
 import { TreatmentVisitModal } from '../treatment/action/TreatmentVisitModal';
 import PatientSearchBar from '../../components/ui/search/PatientSearchBar';
+import Loading from '../../components/ui/Loading';
 
 const getInitials = (name) => {
   if (!name) return 'BN';
@@ -130,7 +131,9 @@ export default function TreatmentPlans() {
 
   // State danh sách kế hoạch điều trị của bệnh nhân được chọn
   const [patientTreatmentPlans, setPatientTreatmentPlans] = useState([]);
-  const [loadingPlans, setLoadingPlans] = useState(false);
+  const [, setLoadingPlans] = useState(false);
+  const [loadingPatientData, setLoadingPatientData] = useState(Boolean(patient));
+  const patientLoadSeqRef = useRef(0);
   const [selectedPlanId, setSelectedPlanId] = useState('NEW');
 
   // State các đợt điều trị / đợt khám của bệnh nhân
@@ -749,21 +752,25 @@ export default function TreatmentPlans() {
   };
 
   // Tải danh sách kết quả chẩn đoán từ hồ sơ bệnh án & đợt khám của bệnh nhân
-  const fetchDiagnosesForPatient = useCallback(async (targetPatient, plansList = null) => {
+  const fetchDiagnosesForPatient = useCallback(async (targetPatient, plansList = null, loadSeq = null) => {
     if (!targetPatient) {
       setDiagnosesList([]);
       setTreatmentSessions([]);
       return;
     }
 
+    const isStale = () => loadSeq !== null && loadSeq !== patientLoadSeqRef.current;
+
     try {
       // 1. Tải hồ sơ bệnh án theo mã bệnh nhân hoặc ID
       let records = [];
       if (targetPatient.patientCode) {
         records = await getMedicalRecordsByPatientCode(targetPatient.patientCode).catch(() => []);
+        if (isStale()) return;
       }
       if ((!records || records.length === 0) && targetPatient.id && targetPatient.id !== 'pat-1') {
         records = await getMedicalRecordsByPatientId(targetPatient.id).catch(() => []);
+        if (isStale()) return;
       }
 
       const allRecords = Array.isArray(records) ? records : records?.data || records?.result || [];
@@ -775,6 +782,7 @@ export default function TreatmentPlans() {
           getExaminationResultsByMedicalRecordId(r.id).catch(() => [])
         );
         const allExamsArrays = await Promise.all(allExamsPromises);
+        if (isStale()) return;
         examResults = allExamsArrays.flat().filter(Boolean);
       }
 
@@ -857,28 +865,33 @@ export default function TreatmentPlans() {
         }));
       }
 
+      if (isStale()) return;
       setTreatmentSessions(sessions);
 
       // Tự động chọn đợt khám: nếu có passed examinationResultId từ navigation hoặc đợt mới nhất
       const passedExamId = stateData.examinationResultId;
       if (passedExamId && sessions.some((s) => String(s.id) === String(passedExamId))) {
-        handleSelectTreatmentSession(String(passedExamId), sessions, plansList);
+        await handleSelectTreatmentSession(String(passedExamId), sessions, plansList);
       } else if (sessions.length > 0) {
-        handleSelectTreatmentSession(sessions[0].id, sessions, plansList);
+        await handleSelectTreatmentSession(sessions[0].id, sessions, plansList);
       } else {
         setDiagnosesList([]);
         setSelectedSessionId('ALL');
+        setHasPlanForActiveSession(false);
       }
     } catch (err) {
+      if (isStale()) return;
       console.warn('Lỗi khi tải kết quả chẩn đoán của bệnh nhân:', err);
       setDiagnosesList([]);
       setTreatmentSessions([]);
+      setHasPlanForActiveSession(false);
     }
   }, [handleSelectTreatmentSession, stateData.examinationResultId]);
 
   // Chọn bệnh nhân từ selectbox hoặc kết quả tìm kiếm
   const handleSelectPatient = useCallback(async (selectedPatient) => {
     if (!selectedPatient) return;
+    const loadSeq = ++patientLoadSeqRef.current;
     setMultiplePatientsModalOpen(false);
 
     let currentPatient = {
@@ -892,28 +905,49 @@ export default function TreatmentPlans() {
       systemicDisease: selectedPatient.systemicDisease || '',
     };
 
-    if (currentPatient.patientCode && (!currentPatient.fullName || currentPatient.fullName === 'Bệnh nhân')) {
-      try {
-        const fetched = await getPatientByPatientCode(currentPatient.patientCode);
-        if (fetched) {
-          currentPatient = {
-            ...currentPatient,
-            ...fetched,
-            phone: fetched.phone || fetched.phoneNumber || currentPatient.phone,
-          };
-        }
-      } catch { }
-    }
-
+    // Bật trạng thái loading và xóa sạch dữ liệu bệnh nhân cũ ngay lập tức để không nháy màn hình trống/dữ liệu cũ
+    setLoadingPatientData(true);
     setPatient(currentPatient);
     setPhoneSearchQuery(currentPatient.phone || '');
+    setPatientTreatmentPlans([]);
+    setTreatmentSessions([]);
+    setDiagnosesList([]);
+    setPhases([]);
+    setSelectedSessionId('ALL');
+    setSelectedPlanId('NEW');
+    setHasPlanForActiveSession(false);
 
-    let plans = [];
-    if (currentPatient.id) {
-      plans = await fetchPlansForPatient(currentPatient.id);
+    try {
+      if (currentPatient.patientCode && (!currentPatient.fullName || currentPatient.fullName === 'Bệnh nhân')) {
+        try {
+          const fetched = await getPatientByPatientCode(currentPatient.patientCode);
+          if (loadSeq !== patientLoadSeqRef.current) return;
+          if (fetched) {
+            currentPatient = {
+              ...currentPatient,
+              ...fetched,
+              phone: fetched.phone || fetched.phoneNumber || currentPatient.phone,
+            };
+            setPatient(currentPatient);
+            setPhoneSearchQuery(currentPatient.phone || '');
+          }
+        } catch { }
+      }
+
+      let plans = [];
+      if (currentPatient.id) {
+        plans = await fetchPlansForPatient(currentPatient.id);
+        if (loadSeq !== patientLoadSeqRef.current) return;
+      }
+      await fetchDiagnosesForPatient(currentPatient, plans, loadSeq);
+      if (loadSeq === patientLoadSeqRef.current) {
+        toast.success(`Đã chọn bệnh nhân: ${currentPatient.fullName}`);
+      }
+    } finally {
+      if (loadSeq === patientLoadSeqRef.current) {
+        setLoadingPatientData(false);
+      }
     }
-    await fetchDiagnosesForPatient(currentPatient, plans);
-    toast.success(`Đã chọn bệnh nhân: ${currentPatient.fullName}`);
   }, [fetchPlansForPatient, fetchDiagnosesForPatient]);
 
   // Tìm kiếm bệnh nhân theo số điện thoại
@@ -962,6 +996,8 @@ export default function TreatmentPlans() {
 
   // Đóng hồ sơ bệnh nhân để tìm kiếm người khác
   const handleClearPatient = () => {
+    patientLoadSeqRef.current += 1;
+    setLoadingPatientData(false);
     setPatient(null);
     setPatientTreatmentPlans([]);
     setSelectedPlanId('NEW');
@@ -971,32 +1007,53 @@ export default function TreatmentPlans() {
     setDiagnosesList([]);
     setTreatmentSessions([]);
     setSelectedSessionId('ALL');
+    setHasPlanForActiveSession(false);
     setPhoneSearchQuery('');
     setFoundPatientsList([]);
     setMultiplePatientsModalOpen(false);
     toast.success('Đã đóng hồ sơ để tìm kiếm bệnh nhân khác');
   };
 
-  // Tải danh sách bệnh nhân và dịch vụ từ backend
-  useEffect(() => {
+  // Tải danh sách bệnh nhân cho selectbox (chỉ gọi khi bấm mở selectbox)
+  const loadPatientOptions = useCallback(async () => {
     setLoadingPatientOptions(true);
-    getPatients()
-      .then((data) => {
-        const list = Array.isArray(data) ? data : data?.data || data?.result || [];
-        if (Array.isArray(list) && list.length > 0) {
-          setPatientOptions(list);
-        }
-      })
-      .catch(() => { })
-      .finally(() => setLoadingPatientOptions(false));
+    try {
+      const data = await getPatients();
+      const list = Array.isArray(data) ? data : data?.data || data?.result || [];
+      if (Array.isArray(list)) {
+        setPatientOptions(list);
+        return list;
+      }
+      return [];
+    } catch {
+      return [];
+    } finally {
+      setLoadingPatientOptions(false);
+    }
+  }, []);
 
+  // Tải danh sách bác sĩ, dịch vụ và dữ liệu bệnh nhân truyền từ trang trước (nếu có)
+  useEffect(() => {
     // Nếu đã có thông tin bệnh nhân từ trước (ví dụ chuyển từ Khám bệnh sang)
-    if (patient?.id && patient.id !== 'pat-1') {
-      fetchPlansForPatient(patient.id).then((plans) => {
-        fetchDiagnosesForPatient(patient, plans);
-      });
-    } else if (stateData.patient) {
-      fetchDiagnosesForPatient(stateData.patient);
+    if ((patient?.id && patient.id !== 'pat-1') || stateData.patient) {
+      const loadSeq = ++patientLoadSeqRef.current;
+      setLoadingPatientData(true);
+      const loadInitialPatient = async () => {
+        try {
+          if (patient?.id && patient.id !== 'pat-1') {
+            const plans = await fetchPlansForPatient(patient.id);
+            if (loadSeq !== patientLoadSeqRef.current) return;
+            await fetchDiagnosesForPatient(patient, plans, loadSeq);
+          } else if (stateData.patient) {
+            await fetchDiagnosesForPatient(stateData.patient, null, loadSeq);
+          }
+        } finally {
+          if (loadSeq === patientLoadSeqRef.current) {
+            setLoadingPatientData(false);
+          }
+        }
+      };
+      loadInitialPatient();
     }
 
     getDentists()
@@ -1471,8 +1528,9 @@ export default function TreatmentPlans() {
             whileHover={{ scale: 1.02 }}
             whileTap={{ scale: 0.97 }}
             type="button"
+            disabled={loadingPatientData}
             onClick={handleSavePlan}
-            className="flex items-center gap-2 rounded-lg bg-teal-700 px-4 py-2 text-xs font-bold text-white shadow hover:bg-teal-800 transition-colors cursor-pointer"
+            className="flex items-center gap-2 rounded-lg bg-teal-700 px-4 py-2 text-xs font-bold text-white shadow hover:bg-teal-800 disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
           >
             <Save size={15} />
             <span>Lưu kế hoạch điều trị</span>
@@ -1486,6 +1544,7 @@ export default function TreatmentPlans() {
         <PatientSearchBar
           patientOptions={patientOptions}
           loadingPatientOptions={loadingPatientOptions}
+          onLoadPatientOptions={loadPatientOptions}
           selectedPatient={patient}
           onSelectPatient={handleSelectPatient}
           onClearPatient={handleClearPatient}
@@ -1499,9 +1558,44 @@ export default function TreatmentPlans() {
         />
 
         {/* NỘI DUNG MASTER: TÙY THEO TÌNH TRẠNG BỆNH NHÂN */}
-        {!hasPatient ? (
+        {!hasPatient && !loadingPatientData ? (
           <div className="p-5">
             <NoPatientAlert />
+          </div>
+        ) : loadingPatientData ? (
+          <div className="divide-y divide-slate-100">
+            {hasPatient && (
+              <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-start gap-3.5">
+                  <div className="relative shrink-0">
+                    <div className="h-12 w-12 rounded-full bg-gradient-to-br from-teal-500 to-emerald-600 flex items-center justify-center text-white font-bold text-sm shadow-2xs border-2 border-teal-200">
+                      {getInitials(patient.fullName)}
+                    </div>
+                    <span className="absolute bottom-0 right-0 h-3 w-3 rounded-full bg-emerald-500 border-2 border-white" />
+                  </div>
+                  <div className="space-y-1 text-xs">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h2 className="text-base font-bold text-slate-900 truncate">{patient.fullName}</h2>
+                      <span className="rounded bg-teal-100 text-teal-800 text-[11px] font-extrabold px-2 py-0.5">
+                        {patient.patientCode}
+                      </span>
+                    </div>
+                    <p className="text-slate-500 font-medium">
+                      {patient.gender === 'FEMALE' ? '♀ Nữ' : '♂ Nam'}
+                      {patient.dateOfBirth ? ` · ${formatDateDisplay(patient.dateOfBirth)}` : ''}
+                      {patient.phone ? ` · SĐT: ${patient.phone}` : ''}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+            <div className="p-8 bg-white">
+              <Loading
+                size="lg"
+                title={`Đang tải dữ liệu kế hoạch điều trị${patient?.fullName ? ` của ${patient.fullName}` : ''}...`}
+                subtitle="Vui lòng đợi trong giây lát"
+              />
+            </div>
           </div>
         ) : treatmentSessions.length === 0 ? (
           <div className="divide-y divide-slate-100">
@@ -1787,7 +1881,7 @@ export default function TreatmentPlans() {
       </div>
 
       {/* ================= 2. CÁC GIAI ĐOẠN ĐIỀU TRỊ (CHỈ HIỂN THỊ KHI CÓ KẾ HOẠCH HỢP LỆ) ================= */}
-      {hasPatient && treatmentSessions.length > 0 && diagnosesList.length > 0 && hasPlanForActiveSession && (
+      {!loadingPatientData && hasPatient && treatmentSessions.length > 0 && diagnosesList.length > 0 && hasPlanForActiveSession && (
         <div className="space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div className="flex items-center gap-2">
