@@ -34,6 +34,7 @@ function XrayAnalysisContent() {
     searchingPhone,
     patientOptions,
     loadingPatientOptions,
+    loadPatientOptions,
     foundPatientsList,
     multiplePatientsModalOpen,
     setMultiplePatientsModalOpen,
@@ -119,6 +120,7 @@ function XrayAnalysisContent() {
         <PatientSearchBar
           patientOptions={patientOptions}
           loadingPatientOptions={loadingPatientOptions}
+          onLoadPatientOptions={loadPatientOptions}
           selectedPatient={patient}
           onSelectPatient={handleSelectPatient}
           onClearPatient={handleClearPatient}

@@ -115,7 +115,7 @@ export function ClinicalExamProvider({ children }) {
     ''
   );
 
-  const [loadingPatient, setLoadingPatient] = useState(false);
+  const [loadingPatient, setLoadingPatient] = useState(Boolean(initialPatient));
 
   // 2.2. Tìm kiếm bệnh nhân theo số điện thoại & Selectbox
   const [phoneSearchQuery, setPhoneSearchQuery] = useState(
@@ -358,7 +358,7 @@ export function ClinicalExamProvider({ children }) {
     }
   }, []);
 
-  // ================= Tải danh sách bệnh nhân cho selectbox =================
+  // ================= Tải danh sách bệnh nhân cho selectbox (chỉ gọi khi mở selectbox) =================
   const loadPatientOptions = useCallback(async () => {
     try {
       setLoadingPatientOptions(true);
@@ -366,17 +366,16 @@ export function ClinicalExamProvider({ children }) {
       const raw = Array.isArray(res) ? res : res?.data || res?.result || [];
       if (Array.isArray(raw)) {
         setPatientOptions(raw);
+        return raw;
       }
+      return [];
     } catch (err) {
       console.warn('Lỗi tải danh sách bệnh nhân cho selectbox:', err);
+      return [];
     } finally {
       setLoadingPatientOptions(false);
     }
   }, []);
-
-  useEffect(() => {
-    loadPatientOptions();
-  }, [loadPatientOptions]);
 
   // ================= Load thông tin bệnh nhân, hồ sơ bệnh án và kết quả khám =================
   const loadPatientDataAndSessions = useCallback(
@@ -396,6 +395,8 @@ export function ClinicalExamProvider({ children }) {
       // QUAN TRỌNG: Xóa sạch toàn bộ state đợt khám, sơ đồ răng, chẩn đoán và X-quang cũ NGAY LẬP TỨC
       // trước khi gọi API bất đồng bộ để không bao giờ bị dính dữ liệu/X-quang của bệnh nhân trước.
       setLoadingPatient(true);
+      setPatient(targetPatient);
+      setPhoneSearchQuery(targetPatient.phone || targetPatient.phoneNumber || '');
       setMedicalRecord(null);
       setTreatmentSessions([]);
       setSelectedSessionId(null);
@@ -726,6 +727,7 @@ export function ClinicalExamProvider({ children }) {
     xrayLoadSeqRef.current += 1;
     currentPatientKeyRef.current = null;
 
+    setLoadingPatient(false);
     setPatient(null);
     setMedicalRecord(null);
     setTreatmentSessions([]);
@@ -829,9 +831,9 @@ export function ClinicalExamProvider({ children }) {
 
     try {
       if (!formData.branchId) throw new Error('Vui lòng tải cơ sở khám của bác sĩ trước khi tạo đợt điều trị.');
-      toast.loading('Đang khởi tạo đợt điều trị mới...', { id: 'create-session' });
 
-      let currentMrId = medicalRecord?.id || location.state?.medicalRecordId || location.state?.medicalRecord?.id;
+      let currentMrObj = medicalRecord || location.state?.medicalRecord || null;
+      let currentMrId = currentMrObj?.id || location.state?.medicalRecordId;
 
       // Nếu chưa có medicalRecord trong CSDL, tạo mới trước
       if (!currentMrId) {
@@ -850,6 +852,7 @@ export function ClinicalExamProvider({ children }) {
           const newMr = await createMedicalRecord(payload).catch(() => null);
           if (newMr?.id) {
             currentMrId = newMr.id;
+            currentMrObj = newMr;
             setMedicalRecord(newMr);
           }
         }
@@ -894,14 +897,42 @@ export function ClinicalExamProvider({ children }) {
         setTreatingDoctor(assignedDoctor);
       }
 
-      // Tải lại toàn bộ danh sách đợt khám thật từ CSDL và chọn đợt mới vừa tạo
-      await loadPatientDataAndSessions(patient, currentMrId, String(examRes.id));
+      // Cập nhật trực tiếp danh sách đợt điều trị với đợt mới vừa tạo để đóng modal ngay lập tức
+      const dateObj = examRes.examinationDate ? new Date(examRes.examinationDate) : new Date();
+      const dateDisplay = dateObj.toLocaleDateString('vi-VN');
+      const chiefComplaintText =
+        formData.chiefComplaint?.trim() || examRes.chiefComplaint || 'Khám răng hàm mặt';
+
+      setTreatmentSessions((prev) => {
+        const filteredPrev = prev
+          .filter((s) => String(s.id) !== String(examRes.id))
+          .map((s) => ({ ...s, isCurrent: false }));
+        const nextOrderNum = filteredPrev.length + 1;
+        const newSession = {
+          id: String(examRes.id),
+          label: `Đợt ${nextOrderNum}`,
+          date: dateDisplay,
+          recordDate: examRes.examinationDate || examDateTimeIso,
+          diagnosis: examRes.diagnosis?.primaryDiagnosis || chiefComplaintText,
+          symptoms: chiefComplaintText,
+          dentistName: assignedDoctor,
+          isCurrent: true,
+          isLocked: false,
+          disabled: examRes.disabled ?? true,
+          isRealDb: true,
+          medicalRecord: currentMrObj,
+          examinationResultId: String(examRes.id),
+          examinationResult: examRes,
+        };
+        return [newSession, ...filteredPrev];
+      });
 
       // Thiết lập trạng thái phiên khám mới hoàn toàn sạch sẽ
       xrayLoadSeqRef.current += 1;
       setSelectedSessionId(String(examRes.id));
       setIsHistoricalSession(false);
       setActiveMarkingTool(null);
+      setIsMultiToothMode(false);
       setExaminationResultId(String(examRes.id));
       setExaminationResult(examRes);
       setExamReason(formData.chiefComplaint || examRes.chiefComplaint || '');
@@ -1835,6 +1866,7 @@ export function ClinicalExamProvider({ children }) {
     searchingPhone,
     patientOptions,
     loadingPatientOptions,
+    loadPatientOptions,
     foundPatientsList,
     multiplePatientsModalOpen,
     setMultiplePatientsModalOpen,

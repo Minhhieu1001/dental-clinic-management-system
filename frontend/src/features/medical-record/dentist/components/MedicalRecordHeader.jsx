@@ -34,6 +34,8 @@ export default function MedicalRecordHeader({
   hasPatientData = true,
   patientOptions = [],
   loadingPatientOptions = false,
+  onLoadPatientOptions = null,
+  selectedPatient = null,
   selectedPatientId = '',
   onSelectPatient,
   onClearPatient,
@@ -106,6 +108,8 @@ export default function MedicalRecordHeader({
         <PatientSearchBar
           patientOptions={patientOptions}
           loadingPatientOptions={loadingPatientOptions}
+          onLoadPatientOptions={onLoadPatientOptions}
+          selectedPatient={selectedPatient}
           selectedPatientId={selectedPatientId}
           onSelectPatient={onSelectPatient}
           onClearPatient={onClearPatient}

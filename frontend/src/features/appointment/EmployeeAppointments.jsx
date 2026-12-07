@@ -197,6 +197,19 @@ export default function EmployeeAppointments() {
 
   useWebSocket(handleRealtimeAppointment, null);
 
+  const isAppointmentCheckedIn = (apt) => {
+    if (!apt) return false;
+    if (apt.isCheck === true) return true;
+    const st = String(apt.rawStatus || apt.status || '').toUpperCase();
+    return (
+      st === 'WAITING' ||
+      st === 'CALLED' ||
+      st === 'IN_PROGRESS' ||
+      st === 'IN-PROGRESS' ||
+      st === 'COMPLETED'
+    );
+  };
+
   // Handle Confirm & Schedule Online Request OR Edit / Reschedule Existing Appointment
   const handleOpenScheduleModal = async (apt) => {
     if (!apt) return;
@@ -224,6 +237,16 @@ export default function EmployeeAppointments() {
       return;
     }
 
+    const initialStatus = String(apt.rawStatus || apt.status || '').toUpperCase();
+    if (initialStatus === 'CANCELLED' || initialStatus === 'REJECTED') {
+      toast.error('Lịch hẹn đã bị hủy, không thể đổi lịch!');
+      return;
+    }
+    if (isAppointmentCheckedIn(apt)) {
+      toast.error('Lịch hẹn đã check-in hoặc đang khám, không thể đổi lịch!');
+      return;
+    }
+
     // Existing appointment: Mode is 'edit'
     let fullApt = { ...apt };
     if (apt.id && !String(apt.id).startsWith('mock-')) {
@@ -233,6 +256,16 @@ export default function EmployeeAppointments() {
       } catch (err) {
         console.warn('Lỗi lấy chi tiết lịch hẹn:', err);
       }
+    }
+
+    const latestStatus = String(fullApt.rawStatus || fullApt.status || '').toUpperCase();
+    if (latestStatus === 'CANCELLED' || latestStatus === 'REJECTED') {
+      toast.error('Lịch hẹn đã bị hủy, không thể đổi lịch!');
+      return;
+    }
+    if (isAppointmentCheckedIn(fullApt)) {
+      toast.error('Lịch hẹn đã check-in hoặc đang khám, không thể đổi lịch!');
+      return;
     }
 
     setModalType('edit');
@@ -1201,6 +1234,15 @@ export default function EmployeeAppointments() {
                                   + Xếp lịch
                                 </button>
                               </>
+                            ) : isAppointmentCheckedIn(apt) ? (
+                              <button
+                                type="button"
+                                onClick={() => handleOpenDetailModal(apt)}
+                                title="Lịch hẹn đã check-in, không thể đổi lịch"
+                                className="px-2.5 py-1 rounded border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 text-[10px] font-bold shadow-2xs cursor-pointer"
+                              >
+                                Xem chi tiết
+                              </button>
                             ) : (
                               <button
                                 type="button"
@@ -1406,6 +1448,15 @@ export default function EmployeeAppointments() {
                                         + Xếp lịch
                                       </button>
                                     </div>
+                                  ) : isAppointmentCheckedIn(event) ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleOpenDetailModal(event)}
+                                      title="Lịch hẹn đã check-in, không thể đổi lịch"
+                                      className="w-full flex items-center justify-center gap-1 rounded-sm bg-white border border-slate-200 hover:bg-slate-50 py-1 text-[10px] font-bold text-slate-600 shadow-2xs transition-colors mt-0.5 cursor-pointer"
+                                    >
+                                      Xem chi tiết
+                                    </button>
                                   ) : (
                                     <button
                                       type="button"
@@ -1528,18 +1579,25 @@ export default function EmployeeAppointments() {
                           }
 
                           const isAptCancelled = style.type === 'REJECTED';
+                          const isAptCheckedIn = isAppointmentCheckedIn(apt);
                           return (
                             <div
                               key={apt.id}
                               onClick={() => {
-                                if (isAptCancelled) {
+                                if (isAptCancelled || isAptCheckedIn) {
                                   handleOpenDetailModal(apt);
                                 } else {
                                   handleOpenScheduleModal(apt);
                                 }
                               }}
                               onDoubleClick={() => handleOpenDetailModal(apt)}
-                              title={isAptCancelled ? "Ca đã hủy - Double click để xem chi tiết & lý do" : "Click để đổi lịch, Double click xem chi tiết"}
+                              title={
+                                isAptCancelled
+                                  ? 'Ca đã hủy - Click để xem chi tiết & lý do'
+                                  : isAptCheckedIn
+                                    ? 'Lịch hẹn đã check-in, không thể đổi lịch - Click để xem chi tiết'
+                                    : 'Click để đổi lịch, Double click xem chi tiết'
+                              }
                               className={`p-1 rounded border border-slate-200 text-[10px] cursor-pointer hover:shadow-2xs transition-all text-left truncate ${style.cardBg}`}
                             >
                               <div className="font-bold truncate flex items-center justify-between gap-1">
@@ -1572,18 +1630,20 @@ export default function EmployeeAppointments() {
       )}
 
       {/* Create / Schedule / Edit Appointment Modal for Receptionist */}
-      <CreateAppointmentModal
-        isOpen={isCreateModalOpen}
-        onClose={() => {
-          setIsCreateModalOpen(false);
-          setSelectedRequestData(null);
-          setModalType('add');
-        }}
-        type={modalType}
-        payload={selectedRequestData}
-        initialData={selectedRequestData}
-        onSuccess={fetchAppointmentsData}
-      />
+      {isCreateModalOpen && (
+        <CreateAppointmentModal
+          isOpen={isCreateModalOpen}
+          onClose={() => {
+            setIsCreateModalOpen(false);
+            setSelectedRequestData(null);
+            setModalType('add');
+          }}
+          type={modalType}
+          payload={selectedRequestData}
+          initialData={selectedRequestData}
+          onSuccess={fetchAppointmentsData}
+        />
+      )}
 
       {/* Rejection Confirmation Modal */}
       {isRejectModalOpen && rejectTarget && (

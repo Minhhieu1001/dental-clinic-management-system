@@ -15,6 +15,7 @@ import {
   Eye,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import Loading from '../../../components/ui/Loading.jsx';
 
 // Format tiền tệ VNĐ
 const formatCurrency = (amount) => {
@@ -143,7 +144,7 @@ export default function MedicineModal({
   // Xử lý gửi form Thêm / Sửa
   const handleSubmitForm = async (e) => {
     e.preventDefault();
-    if (isView) return;
+    if (isView || submitting) return;
 
     if (!formData.name?.trim()) {
       toast.error('Vui lòng nhập tên thuốc');
@@ -185,7 +186,7 @@ export default function MedicineModal({
 
   // Xử lý xóa thuốc
   const handleConfirmDeleteClick = async () => {
-    if (!payload) return;
+    if (!payload || submitting) return;
     setSubmitting(true);
     try {
       if (onConfirmDelete) {
@@ -211,7 +212,7 @@ export default function MedicineModal({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.2 }}
-            onClick={onClose}
+            onClick={!submitting ? onClose : undefined}
             className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm"
           />
 
@@ -226,6 +227,14 @@ export default function MedicineModal({
               transition={{ type: 'spring', damping: 25, stiffness: 320 }}
               className="relative w-full max-w-2xl overflow-hidden rounded-3xl bg-white shadow-2xl ring-1 ring-slate-900/10 z-10 my-auto"
             >
+              {submitting && (
+                <Loading
+                  overlay
+                  size="md"
+                  title={isEdit ? 'Đang lưu thay đổi thuốc...' : 'Đang thêm thuốc mới...'}
+                  subtitle="Vui lòng đợi trong giây lát"
+                />
+              )}
               {/* Header dùng chung */}
               <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4 bg-slate-50/75">
                 <div className="flex items-center gap-2.5">
@@ -273,7 +282,8 @@ export default function MedicineModal({
                 <button
                   type="button"
                   onClick={onClose}
-                  className="rounded-xl p-2 text-slate-400 hover:bg-slate-200/60 hover:text-slate-600 transition"
+                  disabled={submitting}
+                  className="rounded-xl p-2 text-slate-400 hover:bg-slate-200/60 hover:text-slate-600 transition disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   <X className="h-5 w-5" />
                 </button>
@@ -656,6 +666,14 @@ export default function MedicineModal({
               transition={{ type: 'spring', damping: 24, stiffness: 360 }}
               className="relative w-full max-w-md overflow-hidden rounded-3xl bg-white shadow-2xl ring-1 ring-slate-900/10 p-6 text-center z-10 my-auto"
             >
+              {submitting && (
+                <Loading
+                  overlay
+                  size="md"
+                  title="Đang xóa thuốc..."
+                  subtitle="Vui lòng đợi trong giây lát"
+                />
+              )}
               <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-rose-100 text-rose-600 shadow-sm shadow-rose-500/10">
                 <Trash2 className="h-7 w-7" />
               </div>

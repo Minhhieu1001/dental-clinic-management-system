@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   Phone,
@@ -58,27 +58,26 @@ export default function MedicalRecords() {
   // Selected systemic diseases list state (Array for checklist)
   const [systemicDiseases, setSystemicDiseases] = useState([]);
 
-  // Patient Options for quick Selectbox
+  // Patient Options for quick Selectbox (chỉ tải khi bấm mở selectbox)
   const [patientOptions, setPatientOptions] = useState([]);
-  const [loadingPatientOptions, setLoadingPatientOptions] = useState(true);
+  const [loadingPatientOptions, setLoadingPatientOptions] = useState(false);
 
-  useEffect(() => {
-    let isMounted = true;
-    getPatients()
-      .then((res) => {
-        if (!isMounted) return;
-        const raw = Array.isArray(res) ? res : res?.data || res?.result || [];
-        if (Array.isArray(raw)) {
-          setPatientOptions(raw);
-        }
-      })
-      .catch((err) => console.warn('Lỗi tải danh sách bệnh nhân cho selectbox:', err))
-      .finally(() => {
-        if (isMounted) setLoadingPatientOptions(false);
-      });
-    return () => {
-      isMounted = false;
-    };
+  const loadPatientOptions = useCallback(async () => {
+    setLoadingPatientOptions(true);
+    try {
+      const res = await getPatients();
+      const raw = Array.isArray(res) ? res : res?.data || res?.result || [];
+      if (Array.isArray(raw)) {
+        setPatientOptions(raw);
+        return raw;
+      }
+      return [];
+    } catch (err) {
+      console.warn('Lỗi tải danh sách bệnh nhân cho selectbox:', err);
+      return [];
+    } finally {
+      setLoadingPatientOptions(false);
+    }
   }, []);
 
   // Store the complete MedicalRecord DTO returned by the API.
@@ -673,6 +672,8 @@ export default function MedicalRecords() {
         hasPatientData={hasPatientData}
         patientOptions={patientOptions}
         loadingPatientOptions={loadingPatientOptions}
+        onLoadPatientOptions={loadPatientOptions}
+        selectedPatient={hasPatientData ? patientData : null}
         selectedPatientId={patientData.id || patientData.patientCode}
         onSelectPatient={handleSelectPatientFromSelectbox}
         onClearPatient={handleClearPatient}

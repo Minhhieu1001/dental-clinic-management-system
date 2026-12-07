@@ -88,13 +88,15 @@ export default function EmployeeDashboard() {
       </div>
 
       {/* Modal create/edit appointment */}
-      <CreateAppointmentModal
-        isOpen={isModalOpen}
-        onClose={handleModalClose}
-        type={modalType}
-        payload={modalPayload}
-        onSuccess={handleModalSuccess}
-      />
+      {isModalOpen && (
+        <CreateAppointmentModal
+          isOpen={isModalOpen}
+          onClose={handleModalClose}
+          type={modalType}
+          payload={modalPayload}
+          onSuccess={handleModalSuccess}
+        />
+      )}
     </div>
   );
 }

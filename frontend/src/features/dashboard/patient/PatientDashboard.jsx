@@ -964,18 +964,6 @@ export default function PatientDashboard() {
     },
   ];
 
-  if (loading) {
-    return (
-      <div className="w-full min-h-[500px] flex items-center justify-center">
-        <Loading
-          title="Đang tải bảng điều khiển bệnh nhân..."
-          subtitle="Vui lòng đợi trong giây lát, hệ thống đang đồng bộ dữ liệu"
-          size="lg"
-        />
-      </div>
-    );
-  }
-
   return (
     <div className="w-full">
       {/* ======================================================== */}
@@ -992,13 +980,49 @@ export default function PatientDashboard() {
 
             {/* Left Card: Lịch hẹn sắp tới (White Floating Card) */}
             <div className="lg:col-span-5 xl:col-span-5">
-              <div className="flex items-center gap-1.5 text-emerald-100 font-bold text-sm mb-2.5 drop-shadow-xs">
-                <Calendar className="h-4.5 w-4.5 text-emerald-200" />
-                <span>Lịch hẹn sắp tới</span>
+              <div className="flex items-center justify-between gap-2 text-emerald-100 font-bold text-sm mb-2.5 drop-shadow-xs">
+                <div className="flex items-center gap-1.5">
+                  <Calendar className="h-4.5 w-4.5 text-emerald-200" />
+                  <span>Lịch hẹn sắp tới</span>
+                </div>
+                {loading && (
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-50 border border-white/20">
+                    <RefreshCw className="h-3 w-3 animate-spin" />
+                    Đang đồng bộ...
+                  </span>
+                )}
               </div>
 
               <div className="rounded-xl bg-white p-4 sm:p-5 shadow-lg shadow-teal-950/15 border border-white/90 text-slate-800">
-                {latestAppointment ? (
+                {loading ? (
+                  <div className="animate-pulse">
+                    <div className="flex items-start gap-3 sm:gap-4">
+                      <div className="rounded-lg bg-teal-50/90 border border-teal-100 px-3 py-3 min-w-[64px] sm:min-w-[76px] h-[86px] shrink-0 flex flex-col items-center justify-center gap-1.5">
+                        <div className="h-2.5 w-10 rounded bg-teal-200/70" />
+                        <div className="h-7 w-9 rounded bg-teal-200/90" />
+                        <div className="h-2.5 w-11 rounded bg-slate-200/80" />
+                      </div>
+                      <div className="flex-1 min-w-0 space-y-2.5 pt-0.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="h-4 w-36 rounded bg-slate-200" />
+                          <div className="h-4 w-16 rounded-md bg-teal-100/80" />
+                        </div>
+                        <div className="space-y-2">
+                          <div className="h-3 w-32 rounded bg-slate-100" />
+                          <div className="h-3 w-44 rounded bg-slate-100" />
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="h-3 w-20 rounded bg-slate-100" />
+                            <div className="h-4 w-24 rounded bg-emerald-100/70" />
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                    <div className="mt-4 flex gap-2.5 pt-1">
+                      <div className="h-8.5 flex-1 rounded-lg bg-slate-100" />
+                      <div className="h-8.5 flex-1 rounded-lg bg-teal-100/80" />
+                    </div>
+                  </div>
+                ) : latestAppointment ? (
                   <>
                     <div className="flex items-start gap-3 sm:gap-4">
                       {/* Date Badge in Emerald theme */}
@@ -1202,17 +1226,28 @@ export default function PatientDashboard() {
 
                 <div className="min-w-0 flex-1 pr-2 text-left">
                   <div className="flex items-baseline justify-start gap-1 flex-nowrap overflow-hidden">
-                    <p
-                      className={`font-black text-slate-900 tracking-tight leading-none whitespace-nowrap truncate ${item.id === 'debt' ? 'text-base xl:text-lg' : 'text-lg sm:text-xl'
-                        }`}
-                      title={String(item.count)}
-                    >
-                      {item.count}
-                    </p>
-                    {item.badge && (
-                      <span className="text-[10px] font-bold text-teal-700 bg-teal-50 border border-teal-100/80 px-1.5 py-0.5 rounded-md leading-none whitespace-nowrap shrink-0">
-                        {item.badge}
-                      </span>
+                    {loading ? (
+                      <div className="flex items-center gap-1.5 py-0.5 animate-pulse">
+                        <span className={`block rounded-md bg-slate-200/80 ${item.id === 'debt' ? 'h-5 w-20' : 'h-6 w-10'}`} />
+                        {item.id === 'treatment-plan' && (
+                          <span className="block h-4 w-16 rounded-md bg-teal-100/70" />
+                        )}
+                      </div>
+                    ) : (
+                      <>
+                        <p
+                          className={`font-black text-slate-900 tracking-tight leading-none whitespace-nowrap truncate ${item.id === 'debt' ? 'text-base xl:text-lg' : 'text-lg sm:text-xl'
+                            }`}
+                          title={String(item.count)}
+                        >
+                          {item.count}
+                        </p>
+                        {item.badge && (
+                          <span className="text-[10px] font-bold text-teal-700 bg-teal-50 border border-teal-100/80 px-1.5 py-0.5 rounded-md leading-none whitespace-nowrap shrink-0">
+                            {item.badge}
+                          </span>
+                        )}
+                      </>
                     )}
                   </div>
                   <p className="text-[11px] sm:text-xs text-slate-500 font-medium mt-1 sm:mt-1.5 truncate">
@@ -1237,14 +1272,18 @@ export default function PatientDashboard() {
                 <h3 className="text-sm sm:text-base font-extrabold text-slate-900 tracking-tight truncate">
                   Lịch hẹn sắp tới
                 </h3>
-                <span className={`text-[11px] sm:text-xs font-bold px-2 py-0.5 rounded-full shrink-0 whitespace-nowrap ${appointmentSearchQuery || appointmentTimeRange !== 'ALL'
-                  ? 'bg-teal-50 text-teal-700 border border-teal-200'
-                  : 'bg-slate-100 text-slate-700'
-                  }`}>
-                  {appointmentSearchQuery || appointmentTimeRange !== 'ALL'
-                    ? `${displayedUpcomingAppointments.length}/${upcomingAppointments.length}`
-                    : upcomingAppointments.length}
-                </span>
+                {loading ? (
+                  <span className="h-5 w-7 rounded-full bg-slate-200/80 animate-pulse shrink-0" />
+                ) : (
+                  <span className={`text-[11px] sm:text-xs font-bold px-2 py-0.5 rounded-full shrink-0 whitespace-nowrap ${appointmentSearchQuery || appointmentTimeRange !== 'ALL'
+                    ? 'bg-teal-50 text-teal-700 border border-teal-200'
+                    : 'bg-slate-100 text-slate-700'
+                    }`}>
+                    {appointmentSearchQuery || appointmentTimeRange !== 'ALL'
+                      ? `${displayedUpcomingAppointments.length}/${upcomingAppointments.length}`
+                      : upcomingAppointments.length}
+                  </span>
+                )}
               </div>
 
               <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
@@ -1271,35 +1310,38 @@ export default function PatientDashboard() {
             <div className="mt-3 flex items-center gap-1 p-1 bg-slate-100/80 rounded-xl text-[11px] sm:text-xs font-semibold">
               <button
                 type="button"
+                disabled={loading}
                 onClick={() => setAppointmentFilterTab('ALL')}
-                className={`flex-1 py-1.5 px-1.5 sm:px-2.5 rounded-lg text-center transition-all cursor-pointer whitespace-nowrap ${appointmentFilterTab === 'ALL'
+                className={`flex-1 py-1.5 px-1.5 sm:px-2.5 rounded-lg text-center transition-all whitespace-nowrap disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer ${appointmentFilterTab === 'ALL'
                   ? 'bg-white text-slate-900 font-bold shadow-xs'
                   : 'text-slate-500 hover:text-slate-800'
                   }`}
               >
-                Tất cả ({upcomingAppointments.length})
+                {loading ? 'Tất cả' : `Tất cả (${upcomingAppointments.length})`}
               </button>
               <button
                 type="button"
+                disabled={loading}
                 onClick={() => setAppointmentFilterTab('APPOINTMENT')}
-                className={`flex-1 flex items-center justify-center gap-1 sm:gap-1.5 py-1.5 px-1.5 sm:px-2.5 rounded-lg transition-all cursor-pointer whitespace-nowrap ${appointmentFilterTab === 'APPOINTMENT'
+                className={`flex-1 flex items-center justify-center gap-1 sm:gap-1.5 py-1.5 px-1.5 sm:px-2.5 rounded-lg transition-all whitespace-nowrap disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer ${appointmentFilterTab === 'APPOINTMENT'
                   ? 'bg-white text-teal-700 font-bold shadow-xs'
                   : 'text-slate-500 hover:text-slate-800'
                   }`}
               >
                 <Calendar className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" />
-                <span>Lịch hẹn ({upcomingAppointments.filter((x) => x.type === 'APPOINTMENT').length})</span>
+                <span>{loading ? 'Lịch hẹn' : `Lịch hẹn (${upcomingAppointments.filter((x) => x.type === 'APPOINTMENT').length})`}</span>
               </button>
               <button
                 type="button"
+                disabled={loading}
                 onClick={() => setAppointmentFilterTab('FOLLOW_UP')}
-                className={`flex-1 flex items-center justify-center gap-1 sm:gap-1.5 py-1.5 px-1.5 sm:px-2.5 rounded-lg transition-all cursor-pointer whitespace-nowrap ${appointmentFilterTab === 'FOLLOW_UP'
+                className={`flex-1 flex items-center justify-center gap-1 sm:gap-1.5 py-1.5 px-1.5 sm:px-2.5 rounded-lg transition-all whitespace-nowrap disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer ${appointmentFilterTab === 'FOLLOW_UP'
                   ? 'bg-white text-indigo-700 font-bold shadow-xs'
                   : 'text-slate-500 hover:text-slate-800'
                   }`}
               >
                 <RefreshCw className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" />
-                <span>Tái khám ({upcomingAppointments.filter((x) => x.type === 'FOLLOW_UP').length})</span>
+                <span>{loading ? 'Tái khám' : `Tái khám (${upcomingAppointments.filter((x) => x.type === 'FOLLOW_UP').length})`}</span>
               </button>
             </div>
 
@@ -1310,10 +1352,11 @@ export default function PatientDashboard() {
                 <Search className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
+                  disabled={loading}
                   value={appointmentSearchQuery}
                   onChange={(e) => setAppointmentSearchQuery(e.target.value)}
                   placeholder="Tìm theo bác sĩ, dịch vụ, cơ sở..."
-                  className="w-full pl-8 pr-7 py-1.5 rounded-xl border border-slate-200/80 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-600 transition-all bg-slate-50/60 focus:bg-white shadow-2xs"
+                  className="w-full pl-8 pr-7 py-1.5 rounded-xl border border-slate-200/80 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-600 transition-all bg-slate-50/60 focus:bg-white shadow-2xs disabled:opacity-60 disabled:cursor-not-allowed"
                 />
                 {appointmentSearchQuery && (
                   <button
@@ -1330,9 +1373,10 @@ export default function PatientDashboard() {
               {/* Time Range Selector */}
               <div className="relative w-full sm:w-auto shrink-0">
                 <select
+                  disabled={loading}
                   value={appointmentTimeRange}
                   onChange={(e) => setAppointmentTimeRange(e.target.value)}
-                  className="w-full sm:w-auto appearance-none pl-7.5 pr-7 py-1.5 rounded-xl border border-slate-200/80 text-xs font-semibold text-slate-700 bg-slate-50/60 hover:bg-white focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-600 transition-all cursor-pointer shadow-2xs"
+                  className="w-full sm:w-auto appearance-none pl-7.5 pr-7 py-1.5 rounded-xl border border-slate-200/80 text-xs font-semibold text-slate-700 bg-slate-50/60 hover:bg-white focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-600 transition-all cursor-pointer shadow-2xs disabled:opacity-60 disabled:cursor-not-allowed"
                 >
                   <option value="ALL">Tất cả thời gian</option>
                   <option value="TODAY">Hôm nay</option>
@@ -1362,7 +1406,15 @@ export default function PatientDashboard() {
 
             {/* Appointment List (Hiển thị trọn vẹn đúng 3 card không lòi card 4, các card còn lại cuộn scroll) */}
             <div className="mt-3 space-y-2.5 max-h-[355px] overflow-y-auto pr-1 custom-scrollbar">
-              {displayedUpcomingAppointments.length > 0 ? (
+              {loading ? (
+                <div className="min-h-[240px] flex items-center justify-center">
+                  <Loading
+                    size="md"
+                    title="Đang tải lịch hẹn sắp tới..."
+                    subtitle="Hệ thống đang đồng bộ lịch hẹn và lịch tái khám"
+                  />
+                </div>
+              ) : displayedUpcomingAppointments.length > 0 ? (
                 displayedUpcomingAppointments.map((apt) => {
                   const isFollowUp = apt.type === 'FOLLOW_UP';
                   const relativeStatus = getAppointmentRelativeStatus(apt.rawDateTime);
@@ -1500,9 +1552,13 @@ export default function PatientDashboard() {
                   <h3 className="text-sm sm:text-base font-extrabold text-slate-900 tracking-tight truncate">
                     Kế hoạch điều trị
                   </h3>
-                  <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-teal-50 text-teal-700 border border-teal-100 shrink-0 whitespace-nowrap">
-                    {treatmentPlans.length} kế hoạch
-                  </span>
+                  {loading ? (
+                    <span className="h-5 w-20 rounded-full bg-teal-100/80 animate-pulse shrink-0" />
+                  ) : (
+                    <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-teal-50 text-teal-700 border border-teal-100 shrink-0 whitespace-nowrap">
+                      {treatmentPlans.length} kế hoạch
+                    </span>
+                  )}
                 </div>
                 <Link
                   to="/patient/medical-records"
@@ -1513,7 +1569,15 @@ export default function PatientDashboard() {
                 </Link>
               </div>
 
-              {activeTreatmentPlan ? (
+              {loading ? (
+                <div className="min-h-[300px] flex items-center justify-center">
+                  <Loading
+                    size="md"
+                    title="Đang tải kế hoạch điều trị..."
+                    subtitle="Đang đồng bộ tiến độ các giai đoạn điều trị"
+                  />
+                </div>
+              ) : activeTreatmentPlan ? (
                 <>
                   {/* Pill Tabs Switcher khi có từ 2 kế hoạch trở lên */}
                   {treatmentPlans.length > 1 && (
@@ -1732,7 +1796,17 @@ export default function PatientDashboard() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {paginatedHistory.length > 0 ? (
+                    {loading ? (
+                      <tr>
+                        <td colSpan={5} className="py-6">
+                          <Loading
+                            size="sm"
+                            title="Đang tải lịch sử điều trị..."
+                            subtitle="Vui lòng đợi trong giây lát"
+                          />
+                        </td>
+                      </tr>
+                    ) : paginatedHistory.length > 0 ? (
                       paginatedHistory.map((item) => (
                         <tr
                           key={item.id}
@@ -1772,7 +1846,7 @@ export default function PatientDashboard() {
             </div>
 
             {/* Phân trang khi lịch sử điều trị quá 4 dòng */}
-            {treatmentHistory.length > itemsPerPage && (
+            {!loading && treatmentHistory.length > itemsPerPage && (
               <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3 text-xs">
                 <span className="text-slate-500 font-medium">
                   Trang <span className="font-bold text-slate-800">{historyPage}</span> / {totalHistoryPages} ({treatmentHistory.length} kết quả)

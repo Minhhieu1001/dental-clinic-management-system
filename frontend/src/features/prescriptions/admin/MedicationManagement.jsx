@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useCallback } from 'react';
+import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import {
   Pill,
   Search,
@@ -35,6 +35,7 @@ import {
   getMedicineSummary,
 } from '../../../services/medicine.service.js';
 import MedicineModal from '../action/MedicineModal.jsx';
+import Loading from '../../../components/ui/Loading.jsx';
 
 const ROWS_PER_PAGE_OPTIONS = [10, 20, 50];
 
@@ -80,7 +81,12 @@ const calculateExpiryStatus = (expiryDateStr) => {
 
 export default function MedicationManagement() {
   const [medicines, setMedicines] = useState([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [togglingIds, setTogglingIds] = useState(() => new Set());
+  const togglingInFlightRef = useRef(new Set());
+  const fetchSeqRef = useRef(0);
+  const isFirstLoadRef = useRef(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL'); // 'ALL' | 'ACTIVE' | 'INACTIVE'
   const [stockFilter, setStockFilter] = useState('ALL'); // 'ALL' | 'IN_STOCK' | 'LOW' | 'OUT'
@@ -147,7 +153,9 @@ export default function MedicationManagement() {
   // Tải danh sách thuốc từ máy chủ (Server-side Search & Filter đa tiêu chí)
   const fetchMedicines = useCallback(
     async (showToast = false) => {
+      const reqSeq = ++fetchSeqRef.current;
       setLoading(true);
+      setError(null);
       try {
         const params = {};
         if (searchTerm.trim()) params.keyword = searchTerm.trim();
@@ -157,30 +165,46 @@ export default function MedicationManagement() {
         if (sortBy !== 'DEFAULT') params.sortBy = sortBy;
 
         const data = await getMedicines(params);
+        if (reqSeq !== fetchSeqRef.current) return;
         setMedicines(Array.isArray(data) ? data : []);
         if (showToast) {
           toast.success('Đã làm mới danh mục thuốc từ máy chủ!');
         }
       } catch (err) {
+        if (reqSeq !== fetchSeqRef.current) return;
         console.error('Lỗi khi tải thuốc từ máy chủ:', err);
         const errorMsg =
           err?.response?.data?.message || err?.message || 'Không thể tải danh sách thuốc từ máy chủ';
+        setError(errorMsg);
         toast.error(errorMsg);
         setMedicines([]);
       } finally {
-        setLoading(false);
+        if (reqSeq === fetchSeqRef.current) {
+          setLoading(false);
+        }
       }
     },
     [searchTerm, statusFilter, unitFilter, stockFilter, sortBy]
   );
 
-  // Debounce 300ms khi gõ từ khóa hoặc đổi tiêu chí lọc -> gửi request trực tiếp về Backend
+  // Tải ngay khi mới vào trang, debounce 300ms khi người dùng đổi từ khóa hoặc bộ lọc
   useEffect(() => {
+    if (isFirstLoadRef.current) {
+      isFirstLoadRef.current = false;
+      fetchMedicines();
+      return;
+    }
     const timer = setTimeout(() => {
       fetchMedicines();
     }, 300);
     return () => clearTimeout(timer);
   }, [fetchMedicines]);
+
+  const handleRefreshAll = () => {
+    fetchMedicines(true);
+    fetchSummary();
+    fetchUnits();
+  };
 
   // Tải đơn vị tính và thống kê toàn kho khi khởi tạo
   useEffect(() => {
@@ -269,29 +293,40 @@ export default function MedicationManagement() {
     }
   };
 
-  // Đổi trạng thái nhanh (ACTIVE <-> INACTIVE) qua API Backend thật
+  // Đổi trạng thái nhanh (ACTIVE <-> INACTIVE) qua API Backend thật (có loading + chống spam)
   const handleToggleStatus = async (med) => {
+    if (!med?.id || togglingInFlightRef.current.has(med.id)) return;
     const nextStatus = med.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
     const statusLabel = nextStatus === 'ACTIVE' ? 'Đang bán' : 'Ngừng bán';
 
-    // Optimistic update để UI đổi tức thì không bị giật trang
-    setMedicines((prev) =>
-      prev.map((item) => (item.id === med.id ? { ...item, status: nextStatus } : item))
-    );
+    togglingInFlightRef.current.add(med.id);
+    setTogglingIds((prev) => {
+      const next = new Set(prev);
+      next.add(med.id);
+      return next;
+    });
 
     try {
       await updateMedicineStatus(med.id, nextStatus);
+      setMedicines((prev) =>
+        prev
+          .map((item) => (item.id === med.id ? { ...item, status: nextStatus } : item))
+          .filter((item) => statusFilter === 'ALL' || item.status === statusFilter)
+      );
       toast.success(`Thuốc "${med.name}" chuyển sang: ${statusLabel}`);
-      fetchMedicines();
       fetchSummary();
     } catch (err) {
       console.error('Lỗi khi cập nhật trạng thái thuốc qua API:', err);
       const errorMsg = err?.response?.data?.message || 'Không thể cập nhật trạng thái thuốc';
       toast.error(errorMsg);
-      // Revert trên state nếu lỗi API
-      setMedicines((prev) =>
-        prev.map((item) => (item.id === med.id ? { ...item, status: med.status } : item))
-      );
+    } finally {
+      togglingInFlightRef.current.delete(med.id);
+      setTogglingIds((prev) => {
+        if (!prev.has(med.id)) return prev;
+        const next = new Set(prev);
+        next.delete(med.id);
+        return next;
+      });
     }
   };
 
@@ -365,13 +400,14 @@ export default function MedicationManagement() {
 
         <div className="flex flex-wrap items-center gap-2">
           <button
-            onClick={() => fetchMedicines(true)}
+            type="button"
+            onClick={handleRefreshAll}
             disabled={loading}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 shadow-xs transition hover:bg-slate-50 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 shadow-xs transition hover:bg-slate-50 disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
             title="Tải lại danh sách"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin text-blue-600' : 'text-slate-500'}`} />
-            <span>Làm mới</span>
+            <span>{loading ? 'Đang tải...' : 'Làm mới'}</span>
           </button>
 
           <button
@@ -592,7 +628,31 @@ export default function MedicationManagement() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {paginatedMedicines.length === 0 ? (
+              {loading ? (
+                <tr>
+                  <td colSpan={8} className="py-6 text-center">
+                    <Loading
+                      size="sm"
+                      title="Đang tải danh sách thuốc từ hệ thống..."
+                      subtitle="Vui lòng đợi trong giây lát"
+                    />
+                  </td>
+                </tr>
+              ) : error ? (
+                <tr>
+                  <td colSpan={8} className="py-10 text-center">
+                    <p className="text-sm font-semibold text-rose-600">{error}</p>
+                    <button
+                      type="button"
+                      onClick={() => fetchMedicines()}
+                      className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-rose-700 transition cursor-pointer"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" />
+                      <span>Thử lại</span>
+                    </button>
+                  </td>
+                </tr>
+              ) : paginatedMedicines.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="py-12 text-center">
                     <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-400">
@@ -707,18 +767,34 @@ export default function MedicationManagement() {
 
                       {/* Trạng thái bán (ACTIVE / INACTIVE) */}
                       <td className="px-3 py-2.5 text-center whitespace-nowrap">
-                        <button
-                          type="button"
-                          onClick={() => handleToggleStatus(med)}
-                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium transition cursor-pointer ${med.status === 'ACTIVE'
-                            ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 hover:bg-emerald-100'
-                            : 'bg-slate-100 text-slate-600 ring-1 ring-slate-200 hover:bg-slate-200'
-                            }`}
-                          title="Bấm để đổi trạng thái Còn bán / Ngừng bán"
-                        >
-                          <Power className={`h-2.5 w-2.5 ${med.status === 'ACTIVE' ? 'text-emerald-600' : 'text-slate-400'}`} />
-                          <span>{med.status === 'ACTIVE' ? 'Đang bán' : 'Ngừng bán'}</span>
-                        </button>
+                        {(() => {
+                          const isToggling = togglingIds.has(med.id);
+                          return (
+                            <button
+                              type="button"
+                              disabled={isToggling}
+                              aria-busy={isToggling}
+                              onClick={() => handleToggleStatus(med)}
+                              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${med.status === 'ACTIVE'
+                                ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 hover:bg-emerald-100'
+                                : 'bg-slate-100 text-slate-600 ring-1 ring-slate-200 hover:bg-slate-200'
+                                }`}
+                              title="Bấm để đổi trạng thái Còn bán / Ngừng bán"
+                            >
+                              {isToggling ? (
+                                <>
+                                  <RefreshCw className="h-2.5 w-2.5 animate-spin" />
+                                  <span>Đang xử lý...</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Power className={`h-2.5 w-2.5 ${med.status === 'ACTIVE' ? 'text-emerald-600' : 'text-slate-400'}`} />
+                                  <span>{med.status === 'ACTIVE' ? 'Đang bán' : 'Ngừng bán'}</span>
+                                </>
+                              )}
+                            </button>
+                          );
+                        })()}
                       </td>
 
                       {/* Thao tác */}

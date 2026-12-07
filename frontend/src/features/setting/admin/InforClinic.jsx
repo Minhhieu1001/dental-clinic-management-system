@@ -26,7 +26,13 @@ import {
 import toast from 'react-hot-toast';
 import { uploadImage } from '../../../services/media.service';
 
-export default function InforClinic({ clinicInfo, onUpdateClinic, branchCount = 0, isSaving = false }) {
+export default function InforClinic({
+  clinicInfo,
+  onUpdateClinic,
+  branchCount = 0,
+  isLoading = false,
+  isSaving = false,
+}) {
   const [isEditing, setIsEditing] = useState(false);
   const [logoFile, setLogoFile] = useState(null);
   const [imageFile, setImageFile] = useState(null);
@@ -40,6 +46,7 @@ export default function InforClinic({ clinicInfo, onUpdateClinic, branchCount = 
   const imageFileInputRef = useRef(null);
 
   const handleStartEdit = () => {
+    if (isLoading || isSaving) return;
     setFormData({
       ...clinicInfo,
       logo: clinicInfo?.logo || clinicInfo?.logoUrl || '',
@@ -173,7 +180,11 @@ export default function InforClinic({ clinicInfo, onUpdateClinic, branchCount = 
               <h2 className="text-lg font-black text-white tracking-tight sm:text-xl">
                 Hồ Sơ Doanh Nghiệp Nha Khoa
               </h2>
-              {isEditing ? (
+              {isLoading ? (
+                <span className="inline-flex items-center gap-1.5 rounded bg-teal-400/20 px-2.5 py-0.5 text-xs font-bold text-teal-100 border border-teal-400/30">
+                  <Loader2 size={12} className="animate-spin" /> Đang tải dữ liệu
+                </span>
+              ) : isEditing ? (
                 <span className="inline-flex items-center gap-1 rounded bg-amber-400/20 px-2.5 py-0.5 text-xs font-bold text-amber-200 border border-amber-400/30 animate-pulse">
                   <Edit3 size={12} /> Đang Chỉnh Sửa
                 </span>
@@ -184,7 +195,13 @@ export default function InforClinic({ clinicInfo, onUpdateClinic, branchCount = 
               )}
             </div>
             <p className="text-xs text-teal-100/80 mt-0.5">
-              Đơn vị quản lý mạng lưới chuỗi gồm <strong className="text-white font-black">{branchCount} cơ sở chi nhánh</strong>.
+              {isLoading ? (
+                'Đang đồng bộ thông tin hồ sơ doanh nghiệp nha khoa...'
+              ) : (
+                <>
+                  Đơn vị quản lý mạng lưới chuỗi gồm <strong className="text-white font-black">{branchCount} cơ sở chi nhánh</strong>.
+                </>
+              )}
             </p>
           </div>
         </div>
@@ -215,7 +232,12 @@ export default function InforClinic({ clinicInfo, onUpdateClinic, branchCount = 
             <button
               type="button"
               onClick={handleStartEdit}
-              className="inline-flex items-center gap-2 rounded bg-teal-700 hover:bg-teal-600 active:scale-95 px-4 py-2.5 text-xs font-bold text-white shadow-xs border border-teal-500/30 hover:shadow-md transition-all duration-200 cursor-pointer"
+              disabled={isLoading || isSaving}
+              className={`inline-flex items-center gap-2 rounded px-4 py-2.5 text-xs font-bold text-white shadow-xs border transition-all duration-200 ${
+                isLoading || isSaving
+                  ? 'bg-teal-800/60 border-teal-500/20 opacity-60 cursor-not-allowed'
+                  : 'bg-teal-700 hover:bg-teal-600 active:scale-95 border-teal-500/30 hover:shadow-md cursor-pointer'
+              }`}
             >
               <Edit3 size={15} /> Chỉnh Sửa Hồ Sơ
             </button>
@@ -225,7 +247,41 @@ export default function InforClinic({ clinicInfo, onUpdateClinic, branchCount = 
 
       {/* Main Content with smooth animation */}
       <div className="transition-all duration-300 ease-in-out">
-        {isEditing ? (
+        {isLoading ? (
+          <div className="p-5 md:p-6 animate-pulse">
+            <div className="grid gap-5 lg:grid-cols-12 items-center">
+              <div className="lg:col-span-5 h-52 rounded border border-slate-200 bg-slate-100" />
+              <div className="lg:col-span-7 space-y-4">
+                <div className="flex items-center gap-3.5 border-b border-slate-100 pb-3.5">
+                  <div className="h-12 w-12 shrink-0 rounded border border-slate-200 bg-slate-100" />
+                  <div className="flex-1 space-y-2">
+                    <div className="h-3 w-28 rounded bg-slate-100" />
+                    <div className="h-5 w-56 rounded bg-slate-200" />
+                    <div className="h-3 w-44 rounded bg-slate-100" />
+                  </div>
+                </div>
+                <div className="grid gap-3.5 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <div className="h-3 w-24 rounded bg-slate-100" />
+                    <div className="h-4 w-32 rounded bg-slate-200" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <div className="h-3 w-20 rounded bg-slate-100" />
+                    <div className="h-4 w-28 rounded bg-slate-200" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <div className="h-3 w-28 rounded bg-slate-100" />
+                    <div className="h-4 w-44 rounded bg-slate-200" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <div className="h-3 w-24 rounded bg-slate-100" />
+                    <div className="h-4 w-36 rounded bg-slate-200" />
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : isEditing ? (
           /* Edit Form - Góc nhọn, Chữ to rõ, hiệu ứng mượt mà */
           <form onSubmit={handleSubmit} className="p-6 md:p-8 space-y-6 text-sm animate-fadeIn">
             <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">

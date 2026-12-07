@@ -203,10 +203,6 @@ export default function AdminSettings() {
     });
   };
 
-  if (isLoading) {
-    return <Loading title="Đang tải thông tin phòng khám..." subtitle="Vui lòng đợi trong giây lát" />;
-  }
-
   return (
     <div className="space-y-6 pb-12">
       {processingAction && (
@@ -221,6 +217,7 @@ export default function AdminSettings() {
         clinicInfo={clinicInfo}
         onUpdateClinic={handleUpdateClinic}
         branchCount={branches.length}
+        isLoading={isLoading}
         isSaving={processingAction === 'clinic'}
       />
 
@@ -229,7 +226,11 @@ export default function AdminSettings() {
         <div className="h-px flex-1 bg-slate-200" />
         <div className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-widest text-slate-400">
           <Layers size={14} className="text-teal-700" />
-          <span>Mạng Lưới Chi Nhánh Cơ Sở Thuộc {clinicInfo.brandName}</span>
+          <span>
+            {clinicInfo.brandName
+              ? `Mạng Lưới Chi Nhánh Cơ Sở Thuộc ${clinicInfo.brandName}`
+              : 'Mạng Lưới Chi Nhánh Cơ Sở'}
+          </span>
         </div>
         <div className="h-px flex-1 bg-slate-200" />
       </div>
@@ -237,10 +238,11 @@ export default function AdminSettings() {
       {/* PHẦN 2: DANH SÁCH CÁC CHI NHÁNH (BRANCHES) */}
       <InforBranch
         branches={branches}
+        isLoading={isLoading}
         isProcessing={Boolean(processingAction)}
-        canCreateBranch={Boolean(clinicInfo.clinicId)}
+        canCreateBranch={Boolean(clinicInfo.clinicId) && !isLoading}
         onOpenAddModal={() => {
-          if (!clinicInfo.clinicId) return;
+          if (!clinicInfo.clinicId || isLoading) return;
           setEditingBranch(null);
           setIsBranchModalOpen(true);
         }}
