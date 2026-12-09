@@ -77,6 +77,7 @@ import { AddServiceModal } from '../treatment/action/AddServiceModal';
 import { TreatmentVisitModal } from '../treatment/action/TreatmentVisitModal';
 import PatientSearchBar from '../../components/ui/search/PatientSearchBar';
 import Loading from '../../components/ui/Loading';
+import { formatLocalYMD, getTodayYMD } from '../../utils/dateUtils';
 
 const getInitials = (name) => {
   if (!name) return 'BN';
@@ -204,11 +205,12 @@ export default function TreatmentPlans() {
   const [dentistName, setDentistName] = useState(() => stateData.treatingDoctor || '');
   const [planDesc, setPlanDesc] = useState(() => stateData.diagnosisNotes || '');
   const [planStatus, setPlanStatus] = useState('IN_PROGRESS'); // PENDING | IN_PROGRESS | COMPLETED
-  const [startDate, setStartDate] = useState(new Date().toISOString().split('T')[0]);
+  const todayStr = getTodayYMD();
+  const [startDate, setStartDate] = useState(() => getTodayYMD());
   const [endDate, setEndDate] = useState(() => {
     const d = new Date();
     d.setDate(d.getDate() + 30);
-    return d.toISOString().split('T')[0];
+    return formatLocalYMD(d);
   });
   const [discountPercent, setDiscountPercent] = useState(0);
 
@@ -1840,8 +1842,19 @@ export default function TreatmentPlans() {
                     </label>
                     <input
                       type="date"
+                      min={todayStr}
                       value={startDate}
-                      onChange={(e) => setStartDate(e.target.value)}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (val && val < todayStr) {
+                          toast.error('Không thể chọn ngày đã qua!');
+                          return;
+                        }
+                        setStartDate(val);
+                        if (val && endDate && endDate < val) {
+                          setEndDate(val);
+                        }
+                      }}
                       className="w-full rounded-lg border border-slate-300 px-2.5 py-2 font-semibold text-slate-800 text-xs outline-none focus:border-teal-600 focus:ring-1 focus:ring-teal-500/20 bg-white shadow-2xs"
                     />
                   </div>
@@ -1854,8 +1867,20 @@ export default function TreatmentPlans() {
                     </label>
                     <input
                       type="date"
+                      min={startDate && startDate > todayStr ? startDate : todayStr}
                       value={endDate}
-                      onChange={(e) => setEndDate(e.target.value)}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (val && val < todayStr) {
+                          toast.error('Không thể chọn ngày đã qua!');
+                          return;
+                        }
+                        if (val && startDate && val < startDate) {
+                          toast.error('Ngày dự kiến kết thúc không thể trước ngày bắt đầu!');
+                          return;
+                        }
+                        setEndDate(val);
+                      }}
                       className="w-full rounded-lg border border-slate-300 px-2.5 py-2 font-semibold text-slate-800 text-xs outline-none focus:border-teal-600 focus:ring-1 focus:ring-teal-500/20 bg-white shadow-2xs"
                     />
                   </div>

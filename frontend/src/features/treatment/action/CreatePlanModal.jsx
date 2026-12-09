@@ -9,6 +9,8 @@ import {
   CheckCircle2,
   Loader2,
 } from 'lucide-react';
+import toast from 'react-hot-toast';
+import { formatLocalYMD, getTodayYMD } from '../../../utils/dateUtils';
 
 const INITIAL_PHASE_OPTIONS = [
   {
@@ -49,21 +51,26 @@ export const CreatePlanModal = ({
   const [selectedPhaseCount, setSelectedPhaseCount] = useState(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  const todayStr = getTodayYMD();
+  const endDateMin = formStartDate && formStartDate > todayStr ? formStartDate : todayStr;
+
   useEffect(() => {
     if (!isOpen) return undefined;
     const timer = setTimeout(() => {
-      const today = new Date().toISOString().split('T')[0];
+      const today = getTodayYMD();
       const next30 = new Date();
       next30.setDate(next30.getDate() + 30);
-      const next30Str = next30.toISOString().split('T')[0];
+      const next30Str = formatLocalYMD(next30);
 
       const sLabel = session?.label || 'Đợt khám hiện tại';
       const defaultName = `Kế hoạch điều trị - ${sLabel}`;
+      const rawSessionDate = session?.recordDate ? String(session.recordDate).slice(0, 10) : '';
+      const resolvedStartDate = rawSessionDate && rawSessionDate >= today ? rawSessionDate : today;
 
       setFormPlanName(defaultName);
       setFormDentistName(dentistName);
-      setFormStartDate(session?.recordDate ? String(session.recordDate).slice(0, 10) : today);
-      setFormEndDate(next30Str);
+      setFormStartDate(resolvedStartDate);
+      setFormEndDate(next30Str >= resolvedStartDate ? next30Str : resolvedStartDate);
       setFormDescription('');
       setSelectedPhaseCount(0);
       setIsSubmitting(false);
@@ -74,7 +81,19 @@ export const CreatePlanModal = ({
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!formPlanName.trim()) {
-      alert('Vui lòng nhập tên kế hoạch điều trị');
+      toast.error('Vui lòng nhập tên kế hoạch điều trị');
+      return;
+    }
+    if (formStartDate && formStartDate < todayStr) {
+      toast.error('Ngày bắt đầu kế hoạch không thể là ngày đã qua!');
+      return;
+    }
+    if (formEndDate && formEndDate < todayStr) {
+      toast.error('Ngày dự kiến hoàn thành không thể là ngày đã qua!');
+      return;
+    }
+    if (formStartDate && formEndDate && formEndDate < formStartDate) {
+      toast.error('Ngày dự kiến hoàn thành không thể trước ngày bắt đầu!');
       return;
     }
     if (isSubmitting) return;
@@ -204,8 +223,19 @@ export const CreatePlanModal = ({
                     <Calendar size={14} className="absolute left-3 top-2.5 text-slate-400" />
                     <input
                       type="date"
+                      min={todayStr}
                       value={formStartDate}
-                      onChange={(e) => setFormStartDate(e.target.value)}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (val && val < todayStr) {
+                          toast.error('Không thể chọn ngày đã qua!');
+                          return;
+                        }
+                        setFormStartDate(val);
+                        if (val && formEndDate && formEndDate < val) {
+                          setFormEndDate(val);
+                        }
+                      }}
                       className="w-full rounded-lg border border-slate-300 pl-8 pr-3 py-2 text-xs text-slate-800 focus:border-teal-600 focus:outline-hidden"
                     />
                   </div>
@@ -217,8 +247,20 @@ export const CreatePlanModal = ({
                     <Calendar size={14} className="absolute left-3 top-2.5 text-slate-400" />
                     <input
                       type="date"
+                      min={endDateMin}
                       value={formEndDate}
-                      onChange={(e) => setFormEndDate(e.target.value)}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (val && val < todayStr) {
+                          toast.error('Không thể chọn ngày đã qua!');
+                          return;
+                        }
+                        if (val && formStartDate && val < formStartDate) {
+                          toast.error('Ngày dự kiến hoàn thành không thể trước ngày bắt đầu!');
+                          return;
+                        }
+                        setFormEndDate(val);
+                      }}
                       className="w-full rounded-lg border border-slate-300 pl-8 pr-3 py-2 text-xs text-slate-800 focus:border-teal-600 focus:outline-hidden"
                     />
                   </div>

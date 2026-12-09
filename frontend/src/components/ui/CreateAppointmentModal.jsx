@@ -34,6 +34,7 @@ import {
   getDentistBookedTimesByDate,
 } from '../../services/appointment.service';
 import { getEmployeeAddressById, getEmployeesList } from '../../services/employee.service';
+import { getTodayYMD } from '../../utils/dateUtils';
 
 export const getCategoryLabel = (category) => {
   switch (category) {
@@ -237,13 +238,14 @@ const buildFormState = (targetData, isEditMode) => {
     };
   }
 
-  let dateStr = formatYMD(new Date());
+  const todayStr = getTodayYMD();
+  let dateStr = todayStr;
   const rawDate = targetData.appointmentDate || targetData.date;
   if (rawDate) {
     try {
       const raw = String(rawDate).trim().replace(' ', 'T');
       const dPart = raw.includes('T') ? raw.split('T')[0] : raw;
-      if (/^\d{4}-\d{2}-\d{2}$/.test(dPart)) {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(dPart) && dPart >= todayStr) {
         dateStr = dPart;
       }
     } catch {
@@ -788,6 +790,16 @@ function CreateAppointmentModalContent({
   }, [availableDentists, selectedDentist]);
 
   // Mini Calendar generation logic for Step 3
+  const todayStr = getTodayYMD();
+  const isPrevMonthDisabled = useMemo(() => {
+    const now = new Date();
+    return (
+      calendarMonth.getFullYear() < now.getFullYear() ||
+      (calendarMonth.getFullYear() === now.getFullYear() &&
+        calendarMonth.getMonth() <= now.getMonth())
+    );
+  }, [calendarMonth]);
+
   const calendarDays = useMemo(() => {
     const year = calendarMonth.getFullYear();
     const month = calendarMonth.getMonth();
@@ -876,6 +888,11 @@ function CreateAppointmentModalContent({
 
     if (!selectedDate || !selectedTime) {
       toast.error('Vui lòng chọn ngày và giờ khám!');
+      setStep(3);
+      return;
+    }
+    if (selectedDate < todayStr) {
+      toast.error('Không thể đặt lịch khám cho ngày đã qua! Vui lòng chọn từ hôm nay trở đi.');
       setStep(3);
       return;
     }
@@ -1458,11 +1475,16 @@ function CreateAppointmentModalContent({
                   <div className="flex items-center gap-1">
                     <button
                       type="button"
-                      onClick={() =>
-                        setCalendarMonth(new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() - 1, 1))
-                      }
-                      className="p-1 rounded-md text-slate-500 hover:bg-slate-100 hover:text-slate-800 cursor-pointer"
-                      title="Tháng trước"
+                      disabled={isPrevMonthDisabled}
+                      onClick={() => {
+                        if (isPrevMonthDisabled) return;
+                        setCalendarMonth(new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() - 1, 1));
+                      }}
+                      className={`p-1 rounded-md transition-colors ${isPrevMonthDisabled
+                        ? 'text-slate-300 cursor-not-allowed'
+                        : 'text-slate-500 hover:bg-slate-100 hover:text-slate-800 cursor-pointer'
+                        }`}
+                      title={isPrevMonthDisabled ? 'Không thể quay về tháng đã qua' : 'Tháng trước'}
                     >
                       <ChevronLeft className="h-3.5 w-3.5" />
                     </button>
@@ -1507,12 +1529,17 @@ function CreateAppointmentModalContent({
                 {/* Days Grid */}
                 <div className="grid grid-cols-7 gap-1">
                   {calendarDays.map((dayItem, idx) => {
+                    const isPast = dayItem.dateString < todayStr;
+                    const isToday = dayItem.dateString === todayStr;
                     const isSelected = selectedDate === dayItem.dateString;
                     return (
                       <button
                         key={idx}
                         type="button"
+                        disabled={isPast}
+                        title={isPast ? 'Không thể chọn ngày đã qua' : dayItem.dateString}
                         onClick={() => {
+                          if (isPast) return;
                           if (dayItem.dateString) {
                             setSelectedDate(dayItem.dateString);
                             if (!dayItem.isCurrentMonth) {
@@ -1520,11 +1547,15 @@ function CreateAppointmentModalContent({
                             }
                           }
                         }}
-                        className={`relative h-7.5 rounded-md flex flex-col items-center justify-center text-xs font-bold transition-all cursor-pointer ${isSelected
-                          ? 'bg-teal-700 text-white shadow-2xs scale-105 z-10'
-                          : dayItem.isCurrentMonth
-                            ? 'text-slate-800 hover:bg-teal-50 hover:text-teal-700'
-                            : 'text-slate-400 hover:bg-slate-100 hover:text-slate-600'
+                        className={`relative h-7.5 rounded-md flex flex-col items-center justify-center text-xs font-bold transition-all ${isPast
+                          ? 'text-slate-300 bg-slate-50/70 line-through cursor-not-allowed'
+                          : isSelected
+                            ? 'bg-teal-700 text-white shadow-2xs scale-105 z-10 cursor-pointer'
+                            : isToday
+                              ? 'text-teal-800 bg-teal-50/70 ring-1 ring-teal-500/40 hover:bg-teal-100 cursor-pointer'
+                              : dayItem.isCurrentMonth
+                                ? 'text-slate-800 hover:bg-teal-50 hover:text-teal-700 cursor-pointer'
+                                : 'text-slate-400 hover:bg-slate-100 hover:text-slate-600 cursor-pointer'
                           }`}
                       >
                         <span>{dayItem.dayNumber || dayItem.date.getDate()}</span>
@@ -1541,15 +1572,19 @@ function CreateAppointmentModalContent({
                   </label>
                   <input
                     type="date"
+                    min={todayStr}
                     value={selectedDate}
                     onChange={(e) => {
                       const val = e.target.value;
-                      if (val) {
-                        setSelectedDate(val);
-                        const parts = val.split('-');
-                        if (parts.length === 3) {
-                          setCalendarMonth(new Date(Number(parts[0]), Number(parts[1]) - 1, 1));
-                        }
+                      if (!val) return;
+                      if (val < todayStr) {
+                        toast.error('Không thể chọn ngày đã qua!');
+                        return;
+                      }
+                      setSelectedDate(val);
+                      const parts = val.split('-');
+                      if (parts.length === 3) {
+                        setCalendarMonth(new Date(Number(parts[0]), Number(parts[1]) - 1, 1));
                       }
                     }}
                     className="flex-1 max-w-[155px] px-2 py-1 text-xs font-bold text-slate-800 bg-slate-50 hover:bg-white border border-slate-200 focus:border-teal-700 focus:bg-white rounded-md focus:outline-none focus:ring-1 focus:ring-teal-700 cursor-pointer"

@@ -41,6 +41,7 @@ import {
   getPatientsByPhone,
   searchPatient,
 } from '../../../services/patient.service';
+import { getTodayYMD } from '../../../utils/dateUtils';
 
 export const getCategoryLabel = (category) => {
   switch (category) {
@@ -334,10 +335,16 @@ export default function PatientBookingModal({ isOpen, onClose, onSuccess, initia
           }
 
           if (initialAppointment.appointmentDate) {
-            const cleanDate = typeof initialAppointment.appointmentDate === 'string'
+            const rawCleanDate = typeof initialAppointment.appointmentDate === 'string'
               ? initialAppointment.appointmentDate.split('T')[0]
               : formatYMD(initialAppointment.appointmentDate);
-            setSelectedDate(cleanDate);
+            const currentTodayStr = getTodayYMD();
+            const resolvedDate = rawCleanDate && rawCleanDate >= currentTodayStr ? rawCleanDate : currentTodayStr;
+            setSelectedDate(resolvedDate);
+            const dateParts = resolvedDate.split('-');
+            if (dateParts.length === 3) {
+              setCalendarMonth(new Date(Number(dateParts[0]), Number(dateParts[1]) - 1, 1));
+            }
           }
 
           if (initialAppointment.appointmentTime || initialAppointment.time) {
@@ -352,6 +359,10 @@ export default function PatientBookingModal({ isOpen, onClose, onSuccess, initia
           }
         } else {
           setSelectedService(mappedReasons[0] || null);
+          const tomorrow = new Date();
+          tomorrow.setDate(tomorrow.getDate() + 1);
+          setSelectedDate(formatYMD(tomorrow));
+          setCalendarMonth(new Date(tomorrow.getFullYear(), tomorrow.getMonth(), 1));
         }
 
         // Initialize patient info from auth / localStorage
@@ -582,7 +593,17 @@ export default function PatientBookingModal({ isOpen, onClose, onSuccess, initia
     }
   }, [availableDentists, selectedDentist]);
 
-  // Mini Calendar generation logic for Step 3 - Cho phép chọn bất cứ ngày nào
+  // Mini Calendar generation logic for Step 3 - Chỉ cho phép chọn từ hôm nay trở đi
+  const todayStr = getTodayYMD();
+  const isPrevMonthDisabled = useMemo(() => {
+    const now = new Date();
+    return (
+      calendarMonth.getFullYear() < now.getFullYear() ||
+      (calendarMonth.getFullYear() === now.getFullYear() &&
+        calendarMonth.getMonth() <= now.getMonth())
+    );
+  }, [calendarMonth]);
+
   const calendarDays = useMemo(() => {
     const year = calendarMonth.getFullYear();
     const month = calendarMonth.getMonth();
@@ -666,6 +687,12 @@ export default function PatientBookingModal({ isOpen, onClose, onSuccess, initia
 
     if (!agreedTerms) {
       toast.error('Vui lòng xác nhận đồng ý với quy định đặt lịch!');
+      return;
+    }
+
+    if (!selectedDate || selectedDate < todayStr) {
+      toast.error('Không thể đặt lịch khám cho ngày đã qua! Vui lòng chọn từ hôm nay trở đi.');
+      setStep(3);
       return;
     }
 
@@ -1211,11 +1238,16 @@ export default function PatientBookingModal({ isOpen, onClose, onSuccess, initia
                   <div className="flex items-center gap-1">
                     <button
                       type="button"
-                      onClick={() =>
-                        setCalendarMonth(new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() - 1, 1))
-                      }
-                      className="p-1 rounded-md text-slate-500 hover:bg-slate-100 hover:text-slate-800 cursor-pointer"
-                      title="Tháng trước"
+                      disabled={isPrevMonthDisabled}
+                      onClick={() => {
+                        if (isPrevMonthDisabled) return;
+                        setCalendarMonth(new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() - 1, 1));
+                      }}
+                      className={`p-1 rounded-md transition-colors ${isPrevMonthDisabled
+                        ? 'text-slate-300 cursor-not-allowed'
+                        : 'text-slate-500 hover:bg-slate-100 hover:text-slate-800 cursor-pointer'
+                        }`}
+                      title={isPrevMonthDisabled ? 'Không thể quay về tháng đã qua' : 'Tháng trước'}
                     >
                       <ChevronLeft className="h-3.5 w-3.5" />
                     </button>
@@ -1260,12 +1292,17 @@ export default function PatientBookingModal({ isOpen, onClose, onSuccess, initia
                 {/* Days Grid */}
                 <div className="grid grid-cols-7 gap-1">
                   {calendarDays.map((dayItem, idx) => {
+                    const isPast = dayItem.dateString < todayStr;
+                    const isToday = dayItem.dateString === todayStr;
                     const isSelected = selectedDate === dayItem.dateString;
                     return (
                       <button
                         key={idx}
                         type="button"
+                        disabled={isPast}
+                        title={isPast ? 'Không thể chọn ngày đã qua' : dayItem.dateString}
                         onClick={() => {
+                          if (isPast) return;
                           if (dayItem.dateString) {
                             setSelectedDate(dayItem.dateString);
                             if (!dayItem.isCurrentMonth) {
@@ -1273,15 +1310,19 @@ export default function PatientBookingModal({ isOpen, onClose, onSuccess, initia
                             }
                           }
                         }}
-                        className={`relative h-7.5 rounded-md flex flex-col items-center justify-center text-xs font-bold transition-all cursor-pointer ${isSelected
-                          ? 'bg-[#009766] text-white shadow-2xs scale-105 z-10'
-                          : dayItem.isCurrentMonth
-                            ? 'text-slate-800 hover:bg-[#e6f7f0] hover:text-[#009766]'
-                            : 'text-slate-400 hover:bg-slate-100 hover:text-slate-600'
+                        className={`relative h-7.5 rounded-md flex flex-col items-center justify-center text-xs font-bold transition-all ${isPast
+                          ? 'text-slate-300 bg-slate-50/70 line-through cursor-not-allowed'
+                          : isSelected
+                            ? 'bg-[#009766] text-white shadow-2xs scale-105 z-10 cursor-pointer'
+                            : isToday
+                              ? 'text-[#009766] bg-[#e6f7f0]/70 ring-1 ring-[#009766]/40 hover:bg-[#e6f7f0] cursor-pointer'
+                              : dayItem.isCurrentMonth
+                                ? 'text-slate-800 hover:bg-[#e6f7f0] hover:text-[#009766] cursor-pointer'
+                                : 'text-slate-400 hover:bg-slate-100 hover:text-slate-600 cursor-pointer'
                           }`}
                       >
                         <span>{dayItem.dayNumber || dayItem.date.getDate()}</span>
-                        {dayItem.isCurrentMonth && !isSelected && (
+                        {dayItem.isCurrentMonth && !isSelected && !isPast && (
                           <span
                             className={`h-1 w-1 rounded-full mt-0.5 ${dayItem.slotStatus === 'AVAILABLE'
                               ? 'bg-[#009766]'
@@ -1296,7 +1337,7 @@ export default function PatientBookingModal({ isOpen, onClose, onSuccess, initia
                   })}
                 </div>
 
-                {/* Input chọn ngày cụ thể tùy ý */}
+                {/* Input chọn ngày cụ thể */}
                 <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
                   <label className="text-[11px] font-bold text-slate-700 flex items-center gap-1 shrink-0">
                     <Calendar className="h-3.5 w-3.5 text-[#009766]" />
@@ -1304,15 +1345,19 @@ export default function PatientBookingModal({ isOpen, onClose, onSuccess, initia
                   </label>
                   <input
                     type="date"
+                    min={todayStr}
                     value={selectedDate}
                     onChange={(e) => {
                       const val = e.target.value;
-                      if (val) {
-                        setSelectedDate(val);
-                        const parts = val.split('-');
-                        if (parts.length === 3) {
-                          setCalendarMonth(new Date(Number(parts[0]), Number(parts[1]) - 1, 1));
-                        }
+                      if (!val) return;
+                      if (val < todayStr) {
+                        toast.error('Không thể chọn ngày đã qua!');
+                        return;
+                      }
+                      setSelectedDate(val);
+                      const parts = val.split('-');
+                      if (parts.length === 3) {
+                        setCalendarMonth(new Date(Number(parts[0]), Number(parts[1]) - 1, 1));
                       }
                     }}
                     className="flex-1 max-w-[155px] px-2 py-1 text-xs font-bold text-slate-800 bg-slate-50 hover:bg-white border border-slate-200 focus:border-[#009766] focus:bg-white rounded-md focus:outline-none focus:ring-1 focus:ring-[#009766] cursor-pointer"
