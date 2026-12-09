@@ -18,6 +18,8 @@ import {
 import { CHIEF_COMPLAINT_SUGGESTIONS } from '../clinicalExaminationHelpers';
 import { getDentistAddressById } from '../../../services/dentist.service';
 import Loading from '../../../components/ui/Loading';
+import toast from 'react-hot-toast';
+import { getTodayYMD } from '../../../utils/dateUtils';
 
 /**
  * Modal form xác nhận tạo đợt điều trị mới
@@ -34,9 +36,8 @@ export default function CreateTreatmentSessionModal({
   initialReason = '',
   existingSessionsCount = 0,
 }) {
-  const [examinationDate, setExaminationDate] = useState(
-    new Date().toISOString().split('T')[0]
-  );
+  const todayStr = getTodayYMD();
+  const [examinationDate, setExaminationDate] = useState(() => getTodayYMD());
   const [doctorName, setDoctorName] = useState(currentDoctor);
   const [chiefComplaint, setChiefComplaint] = useState(initialReason || '');
   const [notes, setNotes] = useState('');
@@ -72,7 +73,7 @@ export default function CreateTreatmentSessionModal({
   // Đồng bộ lại khi modal mở ra
   useEffect(() => {
     if (isOpen) {
-      setExaminationDate(new Date().toISOString().split('T')[0]);
+      setExaminationDate(getTodayYMD());
       setDoctorName(currentDoctor || 'BS. Nha khoa Crown');
       setChiefComplaint(initialReason || '');
       setNotes('');
@@ -83,6 +84,10 @@ export default function CreateTreatmentSessionModal({
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (isSubmitting || isLoadingBranch || !branch?.branchId) return;
+    if (examinationDate && examinationDate < todayStr) {
+      toast.error('Ngày bắt đầu khám / đợt điều trị không thể là ngày đã qua!');
+      return;
+    }
 
     setIsSubmitting(true);
     try {
@@ -230,8 +235,16 @@ export default function CreateTreatmentSessionModal({
                   <input
                     type="date"
                     required
+                    min={todayStr}
                     value={examinationDate}
-                    onChange={(e) => setExaminationDate(e.target.value)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val && val < todayStr) {
+                        toast.error('Không thể chọn ngày đã qua!');
+                        return;
+                      }
+                      setExaminationDate(val);
+                    }}
                     className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-800 focus:border-teal-600 focus:ring-1 focus:ring-teal-500 outline-none shadow-2xs"
                   />
                 </div>

@@ -24,6 +24,7 @@ import { getAdminServices } from '../services/service.service'
 import { createAppointmentRequest } from '../services/appointmentRequest.service'
 import { createPublicAppointment as createAppointment } from '../services/appointment.service'
 import toast from 'react-hot-toast'
+import { getTodayYMD } from '../utils/dateUtils'
 
 const DEFAULT_BRANCHES = [
   {
@@ -214,6 +215,12 @@ export default function Contact() {
     const phoneRegex = /(84|0[3|5|7|8|9])+([0-9]{8})\b/
     if (!phoneRegex.test(phone.trim())) {
       toast.error('Số điện thoại không hợp lệ! Vui lòng kiểm tra lại.')
+      return
+    }
+
+    const todayStr = getTodayYMD()
+    if (date && date < todayStr) {
+      toast.error('Ngày khám mong muốn không thể là ngày đã qua!')
       return
     }
 
@@ -652,8 +659,16 @@ export default function Contact() {
                       <Calendar size={18} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
                       <input
                         type="date"
+                        min={getTodayYMD()}
                         value={date}
-                        onChange={(e) => setDate(e.target.value)}
+                        onChange={(e) => {
+                          const val = e.target.value
+                          if (val && val < getTodayYMD()) {
+                            toast.error('Không thể chọn ngày đã qua!')
+                            return
+                          }
+                          setDate(val)
+                        }}
                         className="w-full rounded-xl border border-slate-200 bg-slate-50/50 py-3 pl-10 pr-4 text-sm text-slate-800 outline-none transition-all focus:border-[#1f4fb2] focus:bg-white focus:ring-4 focus:ring-[#1f4fb2]/10 font-medium"
                       />
                     </div>

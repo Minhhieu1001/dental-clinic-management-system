@@ -12,6 +12,7 @@ import {
   Loader2,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { getTodayYMD } from '../../../utils/dateUtils';
 import {
   QUICK_PHASE_SUGGESTIONS,
   DURATION_SUGGESTIONS,
@@ -33,8 +34,13 @@ export function PhaseModal({
   const [phaseStatus, setPhaseStatus] = useState('PENDING');
   const [expectedStartDate, setExpectedStartDate] = useState('');
   const [expectedEndDate, setExpectedEndDate] = useState('');
+  const [initialStartDate, setInitialStartDate] = useState('');
+  const [initialEndDate, setInitialEndDate] = useState('');
   const [phaseDesc, setPhaseDesc] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const todayStr = getTodayYMD();
+  const endDateMin = expectedStartDate && expectedStartDate > todayStr ? expectedStartDate : todayStr;
 
   useEffect(() => {
     if (isOpen) {
@@ -42,25 +48,36 @@ export function PhaseModal({
         if (!val) return '';
         return String(val).split('T')[0];
       };
+      const currentTodayStr = getTodayYMD();
 
       if (mode === 'EDIT' && initialData) {
+        const initStart = parseDateStr(initialData.expected_start_date || initialData.expectedStartDate);
+        const initEnd = parseDateStr(initialData.expected_end_date || initialData.expectedEndDate);
         setPhaseName(initialData.phase_name || '');
         setPhaseOrder(Number(initialData.phase_order) || 1);
         setPhaseType(initialData.treatmentType || 'Nội nha & Nha chu');
         setPhaseDuration(initialData.estimated_duration || '1-2 tuần');
         setPhaseStatus(initialData.status || 'PENDING');
-        setExpectedStartDate(parseDateStr(initialData.expected_start_date || initialData.expectedStartDate));
-        setExpectedEndDate(parseDateStr(initialData.expected_end_date || initialData.expectedEndDate));
+        setExpectedStartDate(initStart);
+        setExpectedEndDate(initEnd);
+        setInitialStartDate(initStart);
+        setInitialEndDate(initEnd);
         setPhaseDesc(initialData.description || '');
       } else {
         const order = Number(initialData?.phase_order) || 1;
+        const rawStart = parseDateStr(initialData?.expected_start_date || initialData?.expectedStartDate);
+        const rawEnd = parseDateStr(initialData?.expected_end_date || initialData?.expectedEndDate);
+        const safeStart = rawStart && rawStart >= currentTodayStr ? rawStart : '';
+        const safeEnd = rawEnd && rawEnd >= currentTodayStr ? rawEnd : '';
         setPhaseName(initialData?.phase_name || `Giai đoạn ${order}: `);
         setPhaseOrder(order);
         setPhaseType(initialData?.treatmentType || 'Nội nha & Nha chu');
         setPhaseDuration(initialData?.estimated_duration || '1-2 tuần');
         setPhaseStatus(initialData?.status || 'PENDING');
-        setExpectedStartDate(parseDateStr(initialData?.expected_start_date || initialData?.expectedStartDate));
-        setExpectedEndDate(parseDateStr(initialData?.expected_end_date || initialData?.expectedEndDate));
+        setExpectedStartDate(safeStart);
+        setExpectedEndDate(safeEnd);
+        setInitialStartDate('');
+        setInitialEndDate('');
         setPhaseDesc(initialData?.description || '');
       }
       setIsSubmitting(false);
@@ -71,6 +88,23 @@ export function PhaseModal({
     e.preventDefault();
     if (!phaseName.trim()) {
       toast.error('Vui lòng nhập tên giai đoạn điều trị!');
+      return;
+    }
+
+    const isUnchangedPastStart = mode === 'EDIT' && initialStartDate && expectedStartDate === initialStartDate;
+    if (expectedStartDate && expectedStartDate < todayStr && !isUnchangedPastStart) {
+      toast.error('Ngày dự kiến bắt đầu không thể là ngày đã qua!');
+      return;
+    }
+
+    const isUnchangedPastEnd = mode === 'EDIT' && initialEndDate && expectedEndDate === initialEndDate;
+    if (expectedEndDate && expectedEndDate < todayStr && !isUnchangedPastEnd) {
+      toast.error('Ngày dự kiến kết thúc không thể là ngày đã qua!');
+      return;
+    }
+
+    if (expectedStartDate && expectedEndDate && expectedEndDate < expectedStartDate) {
+      toast.error('Ngày dự kiến kết thúc không thể trước ngày dự kiến bắt đầu!');
       return;
     }
 
@@ -149,7 +183,7 @@ export function PhaseModal({
               </div>
             </div>
 
-            <form onSubmit={handleSubmit} className="p-6 space-y-4.5 overflow-y-auto">
+            <form onSubmit={handleSubmit} noValidate className="p-6 space-y-4.5 overflow-y-auto">
               {/* 1. Tên giai đoạn điều trị */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
@@ -284,8 +318,19 @@ export function PhaseModal({
                   </label>
                   <input
                     type="date"
+                    min={todayStr}
                     value={expectedStartDate}
-                    onChange={(e) => setExpectedStartDate(e.target.value)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val && val < todayStr) {
+                        toast.error('Không thể chọn ngày đã qua!');
+                        return;
+                      }
+                      setExpectedStartDate(val);
+                      if (val && expectedEndDate && expectedEndDate < val) {
+                        setExpectedEndDate(val);
+                      }
+                    }}
                     className="w-full rounded-xl border border-slate-200 bg-slate-50/50 hover:bg-white px-4 py-2.5 text-sm font-medium text-slate-800 focus:bg-white focus:border-teal-600 focus:ring-4 focus:ring-teal-600/10 transition-all outline-none shadow-2xs cursor-pointer"
                   />
                 </div>
@@ -297,8 +342,20 @@ export function PhaseModal({
                   </label>
                   <input
                     type="date"
+                    min={endDateMin}
                     value={expectedEndDate}
-                    onChange={(e) => setExpectedEndDate(e.target.value)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val && val < todayStr) {
+                        toast.error('Không thể chọn ngày đã qua!');
+                        return;
+                      }
+                      if (val && expectedStartDate && val < expectedStartDate) {
+                        toast.error('Ngày dự kiến kết thúc không thể trước ngày bắt đầu!');
+                        return;
+                      }
+                      setExpectedEndDate(val);
+                    }}
                     className="w-full rounded-xl border border-slate-200 bg-slate-50/50 hover:bg-white px-4 py-2.5 text-sm font-medium text-slate-800 focus:bg-white focus:border-teal-600 focus:ring-4 focus:ring-teal-600/10 transition-all outline-none shadow-2xs cursor-pointer"
                   />
                 </div>

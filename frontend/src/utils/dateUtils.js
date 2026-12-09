@@ -115,3 +115,46 @@ export function calculateDaysUntilBirthday(dob) {
     const diffTime = nextBday.getTime() - today.getTime();
     return Math.ceil(diffTime / (1000 * 60 * 60 * 24));
 }
+
+/**
+ * Format a Date object into local YYYY-MM-DD (avoids UTC off-by-one shift).
+ * @param {Date} [date=new Date()]
+ * @returns {string}
+ */
+export function formatLocalYMD(date = new Date()) {
+    const d = date instanceof Date ? date : new Date(date);
+    if (isNaN(d.getTime())) return '';
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+}
+
+/**
+ * Return local today's date string in YYYY-MM-DD format.
+ * @returns {string}
+ */
+export function getTodayYMD() {
+    return formatLocalYMD(new Date());
+}
+
+/**
+ * Return local today's start datetime string in YYYY-MM-DDT00:00 format
+ * (suitable for datetime-local min attribute to block past dates).
+ * @returns {string}
+ */
+export function getTodayDateTimeLocalMin() {
+    return `${getTodayYMD()}T00:00`;
+}
+
+/**
+ * Check whether a YYYY-MM-DD (or ISO) date string is strictly before local today.
+ * @param {string} dateStr
+ * @returns {boolean}
+ */
+export function isPastDateYMD(dateStr) {
+    if (!dateStr) return false;
+    const clean = String(dateStr).trim().split('T')[0];
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(clean)) return false;
+    return clean < getTodayYMD();
+}

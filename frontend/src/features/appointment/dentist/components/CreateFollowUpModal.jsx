@@ -4,6 +4,7 @@ import toast from 'react-hot-toast';
 import { useAuth } from '../../../../hooks/useAuth';
 import { getDentistsList } from '../../../../services/dentist.service';
 import { getBranches } from '../../../../services/clinic.service';
+import { formatLocalYMD, getTodayYMD, getTodayDateTimeLocalMin } from '../../../../utils/dateUtils';
 
 const QUICK_REASONS = [
   'Tái khám kiểm tra định kỳ',
@@ -36,6 +37,7 @@ export default function CreateFollowUpModal({
   const [dentistId, setDentistId] = useState('');
   const [branchId, setBranchId] = useState('');
   const [followUpDate, setFollowUpDate] = useState('');
+  const [initialFollowUpDate, setInitialFollowUpDate] = useState('');
   const [reason, setReason] = useState('');
   const [note, setNote] = useState('');
   const [status, setStatus] = useState(true);
@@ -125,11 +127,15 @@ export default function CreateFollowUpModal({
           const tzOffset = d.getTimezoneOffset() * 60000;
           const localISOTime = new Date(d.getTime() - tzOffset).toISOString().slice(0, 16);
           setFollowUpDate(localISOTime);
+          setInitialFollowUpDate(localISOTime);
         } else {
-          setFollowUpDate(followUpData.followUpDate.slice(0, 16));
+          const fallbackVal = followUpData.followUpDate.slice(0, 16);
+          setFollowUpDate(fallbackVal);
+          setInitialFollowUpDate(fallbackVal);
         }
       } else {
         setFollowUpDate('');
+        setInitialFollowUpDate('');
       }
 
       setReason(followUpData.reason || '');
@@ -150,10 +156,13 @@ export default function CreateFollowUpModal({
       setDentistId('');
       setBranchId(patient?.branchId || '');
 
-      // Default follow-up date: presetDate or 7 days from now at 09:00 AM
-      const targetDate = presetDate ? new Date(presetDate) : new Date();
+      // Default follow-up date: presetDate (clamped >= today) or 7 days from now at 09:00 AM
+      const todayStr = getTodayYMD();
+      let targetDate = presetDate ? new Date(presetDate) : new Date();
       if (!presetDate) {
         targetDate.setDate(targetDate.getDate() + 7);
+      } else if (isNaN(targetDate.getTime()) || formatLocalYMD(targetDate) < todayStr) {
+        targetDate = new Date();
       }
       if (targetDate.getHours() === 0 && targetDate.getMinutes() === 0) {
         targetDate.setHours(9, 0, 0, 0);
@@ -161,6 +170,7 @@ export default function CreateFollowUpModal({
       const tzOffset = targetDate.getTimezoneOffset() * 60000;
       const defaultTimeStr = new Date(targetDate.getTime() - tzOffset).toISOString().slice(0, 16);
       setFollowUpDate(defaultTimeStr);
+      setInitialFollowUpDate('');
 
       setReason('Tái khám kiểm tra định kỳ');
       setNote('');
@@ -182,11 +192,21 @@ export default function CreateFollowUpModal({
     setFollowUpDate(dateStr);
   };
 
+  const todayStr = getTodayYMD();
+  const minDateTime = getTodayDateTimeLocalMin();
+
   const handleSubmit = async (e) => {
     e.preventDefault();
 
     if (!followUpDate) {
       toast.error('Vui lòng chọn thời gian tái khám');
+      return;
+    }
+
+    const selectedDatePart = String(followUpDate).split('T')[0];
+    const isUnchangedPastEdit = type === 'edit' && initialFollowUpDate && followUpDate === initialFollowUpDate;
+    if (selectedDatePart < todayStr && !isUnchangedPastEdit) {
+      toast.error('Không thể chọn ngày tái khám đã qua! Vui lòng chọn từ hôm nay trở đi.');
       return;
     }
 
@@ -263,7 +283,7 @@ export default function CreateFollowUpModal({
         )}
 
         {/* Form Body */}
-        <form onSubmit={handleSubmit} className="p-5 space-y-4 text-xs">
+        <form onSubmit={handleSubmit} noValidate className="p-5 space-y-4 text-xs">
           {/* 1. Chọn Đợt khám & Bác sĩ phụ trách */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div>
@@ -331,8 +351,16 @@ export default function CreateFollowUpModal({
               </div>
               <input
                 type="datetime-local"
+                min={minDateTime}
                 value={followUpDate}
-                onChange={(e) => setFollowUpDate(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val && val.split('T')[0] < todayStr) {
+                    toast.error('Không thể chọn ngày tái khám đã qua!');
+                    return;
+                  }
+                  setFollowUpDate(val);
+                }}
                 required
                 className="w-full rounded-sm border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-900 focus:border-teal-600 focus:ring-1 focus:ring-teal-600 outline-hidden cursor-pointer shadow-2xs"
               />

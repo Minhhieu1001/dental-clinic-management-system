@@ -117,6 +117,7 @@ export default function FollowUpCalendarView({
   }, [followUps]);
 
   const today = new Date();
+  const todayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate());
 
   // Statistics for current month view
   const monthStats = useMemo(() => {
@@ -212,6 +213,8 @@ export default function FollowUpCalendarView({
           const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
           const itemsOnDay = followUpsByDate[key] || [];
           const isTodayCell = isSameDay(date, today);
+          const cellStart = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+          const isPastDay = cellStart < todayStart;
 
           return (
             <div
@@ -243,8 +246,8 @@ export default function FollowUpCalendarView({
                   )}
                 </span>
 
-                {/* Quick Add Button on Hover */}
-                {selectedPatient && isCurrentMonth && !isEmployee && (
+                {/* Quick Add Button on Hover (chỉ cho ngày từ hôm nay trở đi) */}
+                {selectedPatient && isCurrentMonth && !isEmployee && !isPastDay && (
                   <button
                     type="button"
                     onClick={() => {

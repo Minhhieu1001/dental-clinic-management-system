@@ -33,6 +33,7 @@ import {
 import toast from 'react-hot-toast';
 
 import { useAuth } from '../../../hooks/useAuth';
+import { formatLocalYMD, getTodayYMD } from '../../../utils/dateUtils';
 import PatientSearchBar from '../../../components/ui/search/PatientSearchBar';
 import CreateFollowUpModal from './components/CreateFollowUpModal';
 import FollowUpDetailModal from './components/FollowUpDetailModal';
@@ -374,6 +375,10 @@ export default function FollowUpAppointment() {
 
   // Handler: Open Create Modal with a prefilled date from calendar cell
   const handleAddNewOnDate = (date) => {
+    if (date && formatLocalYMD(date) < getTodayYMD()) {
+      toast.error('Không thể tạo lịch tái khám cho ngày đã qua!');
+      return;
+    }
     setModalType('create');
     setEditingFollowUp(null);
     setPresetDate(date);

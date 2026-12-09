@@ -12,6 +12,7 @@ import {
   MapPin,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { getTodayYMD } from '../../../utils/dateUtils';
 import { useAuth } from '../../../hooks/useAuth';
 import {
   CLINICAL_PROCEDURE_TEMPLATES,
@@ -36,9 +37,11 @@ export function TreatmentVisitModal({
   onSaveVisit,
 }) {
   const { user } = useAuth();
+  const todayStr = getTodayYMD();
   const [visitFormName, setVisitFormName] = useState('');
   const [visitFormOrder, setVisitFormOrder] = useState(1);
-  const [visitFormDate, setVisitFormDate] = useState(new Date().toISOString().split('T')[0]);
+  const [visitFormDate, setVisitFormDate] = useState(() => getTodayYMD());
+  const [initialVisitDate, setInitialVisitDate] = useState('');
   const [visitFormStatus, setVisitFormStatus] = useState('IN_PROGRESS');
   const [visitFormNotes, setVisitFormNotes] = useState('');
   const [visitFormDoctor, setVisitFormDoctor] = useState('');
@@ -71,10 +74,15 @@ export function TreatmentVisitModal({
   // Đồng bộ form theo dữ liệu truyền vào khi mở modal
   useEffect(() => {
     if (isOpen) {
+      const currentTodayStr = getTodayYMD();
       if (mode === 'EDIT' && initialData) {
+        const initDate = initialData.start_date
+          ? String(initialData.start_date).split('T')[0]
+          : currentTodayStr;
         setVisitFormName(initialData.visitName || '');
         setVisitFormOrder(Number(initialData.visitOrder) || 1);
-        setVisitFormDate(initialData.start_date || new Date().toISOString().split('T')[0]);
+        setVisitFormDate(initDate);
+        setInitialVisitDate(initDate);
         setVisitFormStatus(initialData.status === 'COMPLETED' ? 'COMPLETED' : 'IN_PROGRESS');
         setVisitFormNotes(initialData.clinical_notes || '');
         setVisitFormDoctor(initialData.assigned_dentist || loggedInDoctorName || '');
@@ -85,7 +93,8 @@ export function TreatmentVisitModal({
         const nextOrder = Number(initialData?.visitOrder) || 1;
         setVisitFormName(initialData?.visitName || `Buổi ${nextOrder}: `);
         setVisitFormOrder(nextOrder);
-        setVisitFormDate(new Date().toISOString().split('T')[0]);
+        setVisitFormDate(currentTodayStr);
+        setInitialVisitDate('');
         setVisitFormStatus('IN_PROGRESS');
         setVisitFormNotes('');
 
@@ -107,11 +116,20 @@ export function TreatmentVisitModal({
       toast.error('Vui lòng nhập tên buổi điều trị!');
       return;
     }
+    if (!visitFormNotes.trim()) {
+      toast.error('Vui lòng nhập kế hoạch hoặc kết quả thao tác kỹ thuật!');
+      return;
+    }
+    const isUnchangedPastVisit = mode === 'EDIT' && initialVisitDate && visitFormDate === initialVisitDate;
+    if (visitFormDate && visitFormDate < todayStr && !isUnchangedPastVisit) {
+      toast.error('Ngày thực hiện buổi điều trị không thể là ngày đã qua!');
+      return;
+    }
 
     const visitPayload = {
       visitName: visitFormName.trim(),
       visitOrder: Number(visitFormOrder) || 1,
-      startDate: visitFormDate || new Date().toISOString().split('T')[0],
+      startDate: visitFormDate || getTodayYMD(),
       status: visitFormStatus || 'IN_PROGRESS',
       clinicalNotes: visitFormNotes.trim(),
       assignedDentist: visitFormDoctor.trim(),
@@ -233,7 +251,7 @@ export function TreatmentVisitModal({
             </div>
 
             {/* Form Body */}
-            <form onSubmit={handleSubmit} className="p-5 space-y-4 overflow-y-auto text-xs">
+            <form onSubmit={handleSubmit} noValidate className="p-5 space-y-4 overflow-y-auto text-xs">
               {/* Hàng 1: Thứ tự buổi (Tự động, khóa không cho sửa) & Tên buổi điều trị */}
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
                 <div className="sm:col-span-4 space-y-1.5">
@@ -274,8 +292,16 @@ export function TreatmentVisitModal({
                   </label>
                   <input
                     type="date"
+                    min={todayStr}
                     value={visitFormDate}
-                    onChange={(e) => setVisitFormDate(e.target.value)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val && val < todayStr) {
+                        toast.error('Không thể chọn ngày đã qua!');
+                        return;
+                      }
+                      setVisitFormDate(val);
+                    }}
                     className="w-full h-9 rounded-lg border border-slate-300 px-2.5 text-xs font-semibold text-slate-800 outline-none focus:border-indigo-600 focus:ring-2 focus:ring-indigo-500/10 bg-white shadow-2xs"
                   />
                 </div>
