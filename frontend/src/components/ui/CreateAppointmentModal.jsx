@@ -101,6 +101,38 @@ const isValidUUID = (str) =>
   typeof str === 'string' &&
   /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(str);
 
+// ===== Validate thông tin bệnh nhân =====
+// Họ tên: chỉ chữ cái (kể cả tiếng Việt có dấu) và khoảng trắng
+const NAME_REGEX = /^[\p{L}\p{M}]+(?:\s[\p{L}\p{M}]+)*$/u;
+// SĐT Việt Nam: 10 số, bắt đầu bằng 0
+const PHONE_REGEX = /^0\d{9}$/;
+const EMAIL_REGEX = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/;
+
+const sanitizeName = (value) => value.replace(/[^\p{L}\p{M}\s]/gu, '').replace(/\s{2,}/g, ' ').replace(/^\s+/, '');
+const sanitizePhone = (value) => value.replace(/\D/g, '').slice(0, 10);
+
+const validatePatientInfo = (info, { requireEmail }) => {
+  const errors = {};
+  const name = (info.fullName || '').trim();
+  const phone = (info.phone || '').trim();
+  const email = (info.email || '').trim();
+
+  if (!name) errors.fullName = 'Vui lòng nhập họ và tên bệnh nhân.';
+  else if (name.length < 2) errors.fullName = 'Họ và tên phải có ít nhất 2 ký tự.';
+  else if (name.length > 100) errors.fullName = 'Họ và tên không được vượt quá 100 ký tự.';
+  else if (!NAME_REGEX.test(name)) errors.fullName = 'Họ và tên không được chứa số hoặc ký tự đặc biệt.';
+
+  if (!phone) errors.phone = 'Vui lòng nhập số điện thoại.';
+  else if (!/^\d+$/.test(phone)) errors.phone = 'Số điện thoại chỉ được chứa chữ số.';
+  else if (!PHONE_REGEX.test(phone)) errors.phone = 'Số điện thoại phải gồm 10 số và bắt đầu bằng 0.';
+
+  if (requireEmail) {
+    if (!email) errors.email = 'Vui lòng nhập email nhận lịch hẹn.';
+    else if (!EMAIL_REGEX.test(email)) errors.email = 'Email không đúng định dạng (vd: ban@example.com).';
+  }
+  return errors;
+};
+
 const cleanDoctorTitle = (name) => {
   if (!name || name === 'Chưa có') return 'BS. Crown Dental';
   let clean = String(name).trim();
@@ -493,6 +525,12 @@ function CreateAppointmentModalContent({
 
   // Step 4: Thông tin bệnh nhân & Xác nhận (Đã BỎ: dob, roomId, priority)
   const [patientInfo, setPatientInfo] = useState(initialFormState.patientInfo);
+  const [patientTouched, setPatientTouched] = useState({ fullName: false, phone: false, email: false });
+  const patientErrors = useMemo(
+    () => validatePatientInfo(patientInfo, { requireEmail: !isEditMode }),
+    [patientInfo, isEditMode]
+  );
+  const showFieldError = (field) => Boolean(patientTouched[field] && patientErrors[field]);
   const [appointmentNotes, setAppointmentNotes] = useState(initialFormState.appointmentNotes);
 
   // Employee được đổi lịch ở bất cứ thời điểm nào khi lịch chưa check-in và chưa bị hủy
@@ -874,10 +912,14 @@ function CreateAppointmentModalContent({
       return;
     }
 
-    if (!patientInfo.fullName.trim() || !patientInfo.phone.trim()) {
-      toast.error('Vui lòng nhập họ tên và số điện thoại bệnh nhân!');
-      setStep(4);
-      return;
+    {
+      const errs = validatePatientInfo(patientInfo, { requireEmail: !isEditMode });
+      if (Object.keys(errs).length > 0) {
+        setPatientTouched({ fullName: true, phone: true, email: true });
+        toast.error(Object.values(errs)[0]);
+        setStep(1);
+        return;
+      }
     }
 
     if (!selectedDentist) {
@@ -902,11 +944,6 @@ function CreateAppointmentModalContent({
       return;
     }
 
-    if (!isEditMode && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(patientInfo.email?.trim() || '')) {
-      toast.error('Vui lòng nhập email nhận lịch hẹn hợp lệ.');
-      setStep(1);
-      return;
-    }
 
     setSubmitting(true);
     try {
@@ -1106,12 +1143,20 @@ function CreateAppointmentModalContent({
                         type="text"
                         required
                         value={patientInfo.fullName}
-                        onChange={(e) => setPatientInfo({ ...patientInfo, fullName: e.target.value })}
+                        maxLength={100}
+                        onChange={(e) => setPatientInfo({ ...patientInfo, fullName: sanitizeName(e.target.value) })}
+                        onBlur={() => {
+                          setPatientTouched((t) => ({ ...t, fullName: true }));
+                          setPatientInfo((p) => ({ ...p, fullName: (p.fullName || '').trim() }));
+                        }}
                         placeholder="Ví dụ: Nguyễn Văn An"
-                        className="w-full pl-8 pr-3 py-2 rounded-md border border-slate-300 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-1 focus:ring-teal-700 focus:border-teal-700 shadow-2xs"
+                        className={`w-full pl-8 pr-3 py-2 rounded-md border text-xs font-semibold text-slate-800 focus:outline-none focus:ring-1 shadow-2xs ${showFieldError('fullName') ? 'border-rose-400 focus:ring-rose-500 focus:border-rose-500' : 'border-slate-300 focus:ring-teal-700 focus:border-teal-700'}`}
                       />
                       <User className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
                     </div>
+                    {showFieldError('fullName') && (
+                      <p className="mt-1 text-[11px] font-medium text-rose-500">{patientErrors.fullName}</p>
+                    )}
                   </div>
 
                   {/* Số điện thoại */}
@@ -1124,12 +1169,19 @@ function CreateAppointmentModalContent({
                         type="tel"
                         required
                         value={patientInfo.phone}
-                        onChange={(e) => setPatientInfo({ ...patientInfo, phone: e.target.value })}
+                        inputMode="numeric"
+                        pattern="0[0-9]{9}"
+                        maxLength={10}
+                        onChange={(e) => setPatientInfo({ ...patientInfo, phone: sanitizePhone(e.target.value) })}
+                        onBlur={() => setPatientTouched((t) => ({ ...t, phone: true }))}
                         placeholder="09xx xxx xxx"
-                        className="w-full pl-8 pr-3 py-2 rounded-md border border-slate-300 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-1 focus:ring-teal-700 focus:border-teal-700 shadow-2xs"
+                        className={`w-full pl-8 pr-3 py-2 rounded-md border text-xs font-semibold text-slate-800 focus:outline-none focus:ring-1 shadow-2xs ${showFieldError('phone') ? 'border-rose-400 focus:ring-rose-500 focus:border-rose-500' : 'border-slate-300 focus:ring-teal-700 focus:border-teal-700'}`}
                       />
                       <Phone className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
                     </div>
+                    {showFieldError('phone') && (
+                      <p className="mt-1 text-[11px] font-medium text-rose-500">{patientErrors.phone}</p>
+                    )}
                   </div>
 
                   {/* Giới tính */}
@@ -1161,12 +1213,16 @@ function CreateAppointmentModalContent({
                         required={!isEditMode}
                         value={patientInfo.email || ''}
                         disabled={isEditMode}
-                        onChange={(event) => setPatientInfo({ ...patientInfo, email: event.target.value })}
+                        onChange={(event) => setPatientInfo({ ...patientInfo, email: event.target.value.replace(/\s/g, '') })}
+                        onBlur={() => setPatientTouched((t) => ({ ...t, email: true }))}
                         placeholder="ban@example.com"
-                        className="w-full pl-8 pr-3 py-2 rounded-md border border-slate-300 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-1 focus:ring-teal-700 focus:border-teal-700 shadow-2xs disabled:bg-slate-50 disabled:text-slate-500"
+                        className={`w-full pl-8 pr-3 py-2 rounded-md border text-xs font-semibold text-slate-800 focus:outline-none focus:ring-1 shadow-2xs disabled:bg-slate-50 disabled:text-slate-500 ${showFieldError('email') ? 'border-rose-400 focus:ring-rose-500 focus:border-rose-500' : 'border-slate-300 focus:ring-teal-700 focus:border-teal-700'}`}
                       />
                       <Mail className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
                     </div>
+                    {showFieldError('email') && (
+                      <p className="mt-1 text-[11px] font-medium text-rose-500">{patientErrors.email}</p>
+                    )}
                   </div>
 
                   {/* Chi nhánh tiếp nhận khám */}
@@ -2042,8 +2098,9 @@ function CreateAppointmentModalContent({
               type="button"
               onClick={() => {
                 if (step === 1) {
-                  if (!patientInfo.fullName.trim() || !patientInfo.phone.trim()) {
-                    toast.error('Vui lòng nhập đầy đủ họ tên và số điện thoại bệnh nhân!');
+                  if (Object.keys(patientErrors).length > 0) {
+                    setPatientTouched({ fullName: true, phone: true, email: true });
+                    toast.error(Object.values(patientErrors)[0]);
                     return;
                   }
                   if (!selectedService) {
