@@ -48,6 +48,7 @@ const formatGender = (gender, fullName) => {
 
 export default function PatientInfoCard({
   patientInfo = null,
+  refreshKey = 0,
   onViewRecord = () => { },
   onCreateRecord = () => { },
 }) {
@@ -85,7 +86,7 @@ export default function PatientInfoCard({
     return () => {
       isMounted = false;
     };
-  }, [phone, patientInfo?.id]);
+  }, [phone, patientInfo?.id, refreshKey]);
 
   // Determine if patient actually has a medical record in DB
   const hasRealProfile = profiles.length > 0 || Boolean(patientInfo?.patientCode && patientInfo?.patientCode !== 'N/A' && patientInfo?.patientId);

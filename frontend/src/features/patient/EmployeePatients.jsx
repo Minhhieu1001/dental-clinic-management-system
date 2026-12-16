@@ -32,7 +32,7 @@ import EmployeeLinkedProfile from './components/EmployeeLinkedProfile';
 import { toPatientPayload } from '../../utils/patientFormMapper';
 import { lockUser, unlockUser } from '../../services/user.service';
 
-const ROWS_PER_PAGE = 5;
+const ROWS_PER_PAGE = 10;
 
 export default function EmployeePatients({ adminMode = false }) {
   // Quản lý Tab chính: 'PATIENTS' (Danh sách bệnh nhân) | 'LINKED_PROFILES' (Hồ sơ đã liên kết)

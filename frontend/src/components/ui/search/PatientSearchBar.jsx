@@ -128,7 +128,7 @@ export default function PatientSearchBar({
     }
     updateDropdownPosition();
     setIsOpen(true);
-    if (!hasLoadedRef.current && effectiveOptions.length === 0 && !isLoadingOptions) {
+    if (!isLoadingOptions) {
       fetchOptionsOnDemand();
     }
   };

@@ -65,6 +65,12 @@ export default function DentistDashboard() {
   const [selectedExamAppt, setSelectedExamAppt] = useState(null);
   const [isExamModalOpen, setIsExamModalOpen] = useState(false);
   const [selectedPatientCard, setSelectedPatientCard] = useState(null);
+  const [patientRefreshKey, setPatientRefreshKey] = useState(0);
+
+  const handleSelectPatient = useCallback((apt) => {
+    setSelectedPatientCard(apt);
+    setPatientRefreshKey((prev) => prev + 1);
+  }, []);
 
   // Active patient for Patient Info Card (only set when user clicks a row in the table)
   const activePatientInfo = selectedPatientCard;
@@ -153,7 +159,12 @@ export default function DentistDashboard() {
     try {
       const data = await getMyAppointments(selectedDate);
       if (requestId === appointmentRequestId.current) {
-        setAppointments(Array.isArray(data) ? data : []);
+        const list = Array.isArray(data) ? data : [];
+        setAppointments(list);
+        setSelectedPatientCard((prev) => {
+          if (!prev) return null;
+          return list.find((item) => item.id === prev.id) || null;
+        });
       }
     } catch (err) {
       if (requestId === appointmentRequestId.current) {
@@ -173,6 +184,7 @@ export default function DentistDashboard() {
   const refreshDashboard = useCallback(() => {
     fetchDashboardData();
     fetchSelectedAppointments();
+    setPatientRefreshKey((prev) => prev + 1);
   }, [fetchDashboardData, fetchSelectedAppointments]);
 
   useEffect(() => {
@@ -615,7 +627,7 @@ export default function DentistDashboard() {
           onDateChange={setSelectedDate}
           loading={loading}
           activePatientInfo={activePatientInfo}
-          onSelectPatient={setSelectedPatientCard}
+          onSelectPatient={handleSelectPatient}
           actionLoadingId={actionLoadingId}
           loadingActionIds={loadingActionIds}
           onCallIn={handleCallIn}
@@ -627,6 +639,7 @@ export default function DentistDashboard() {
         {/* Right Column: Chi tiết Thông Tin Bệnh Nhân (Tỉ lệ 3) */}
         <PatientInfoCard
           patientInfo={activePatientInfo}
+          refreshKey={patientRefreshKey}
           onViewRecord={handleViewMedicalRecord}
           onCreateRecord={handleCreateMedicalRecord}
         />
