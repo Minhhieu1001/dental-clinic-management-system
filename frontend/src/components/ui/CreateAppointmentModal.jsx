@@ -26,56 +26,55 @@ import toast from 'react-hot-toast';
 import { useAuth } from '../../hooks/useAuth';
 import { getBranches } from '../../services/clinic.service';
 import { getDentistsList } from '../../services/dentist.service';
-import { APPOINTMENT_REASONS } from '../../constants/appointmentReasons';
+import {
+  APPOINTMENT_REASONS,
+  REASON_TABS,
+  getReasonCategoryLabel,
+} from '../../constants/appointmentReasons';
 import {
   createAppointment,
   updateAppointment,
   checkDentistAppointmentSlot,
+  getDentistAppointments,
+  extractBookedTimesForDate,
   getDentistBookedTimesByDate,
+  BOOKABLE_SLOT_TIMES,
 } from '../../services/appointment.service';
 import { getEmployeeAddressById, getEmployeesList } from '../../services/employee.service';
-import { getTodayYMD } from '../../utils/dateUtils';
+import {
+  getTodayYMD,
+  getCurrentTimeHM,
+  isPastTimeSlot,
+  formatShortDateVI,
+  getSelectableTimeOptions,
+} from '../../utils/dateUtils';
 
-export const getCategoryLabel = (category) => {
-  switch (category) {
-    case 'KHAM_DIEU_TRI':
-      return 'Khám & Chẩn đoán';
-    case 'RANG_SU':
-      return 'Răng sứ & Thẩm mỹ';
-    case 'TAY_TRANG':
-      return 'Tẩy trắng răng';
-    case 'IMPLANT':
-      return 'Cấy ghép Implant';
-    case 'NIENG_RANG':
-      return 'Niềng răng - Chỉnh nha';
-    default:
-      return 'Khám nha khoa';
-  }
-};
+export const getCategoryLabel = getReasonCategoryLabel;
 
 export const getIconTypeByCategory = (category) => {
   switch (category) {
-    case 'NIENG_RANG':
-      return 'ortho';
-    case 'IMPLANT':
-      return 'implant';
-    case 'RANG_SU':
-      return 'crown';
-    case 'TAY_TRANG':
-      return 'whitening';
+    case 'DAU_NHUC':
+      return 'urgent';
+    case 'SAU_RANG_NUOU':
+      return 'caries';
+    case 'RANG_KHON_CHAN_THUONG':
+      return 'wisdom';
+    case 'DINH_KY_THAM_MY':
+      return 'checkup';
+    case 'TAI_KHAM':
+      return 'followup';
     default:
       return 'general';
   }
 };
 
-const SERVICE_TABS = [
-  { id: 'ALL', label: 'Tất cả' },
-  { id: 'KHAM_DIEU_TRI', label: 'Khám & Chẩn đoán' },
-  { id: 'RANG_SU', label: 'Răng sứ & Thẩm mỹ' },
-  { id: 'TAY_TRANG', label: 'Tẩy trắng răng' },
-  { id: 'IMPLANT', label: 'Cấy ghép Implant' },
-  { id: 'NIENG_RANG', label: 'Niềng răng' },
-  { id: 'OTHER', label: 'Khác / Yêu cầu riêng' },
+const SERVICE_TABS = REASON_TABS;
+const KNOWN_REASON_CATEGORIES = [
+  'DAU_NHUC',
+  'SAU_RANG_NUOU',
+  'RANG_KHON_CHAN_THUONG',
+  'DINH_KY_THAM_MY',
+  'TAI_KHAM',
 ];
 
 const MORNING_SLOTS = ['08:00', '08:30', '09:00', '09:30', '10:00', '10:30', '11:00', '11:30'];
@@ -108,12 +107,16 @@ const NAME_REGEX = /^[\p{L}\p{M}]+(?:\s[\p{L}\p{M}]+)*$/u;
 const PHONE_REGEX = /^0\d{9}$/;
 const EMAIL_REGEX = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/;
 
-const sanitizeName = (value) => value.replace(/[^\p{L}\p{M}\s]/gu, '').replace(/\s{2,}/g, ' ').replace(/^\s+/, '');
+const normalizeName = (value) =>
+  String(value || '')
+    .normalize('NFC')
+    .replace(/\s+/g, ' ')
+    .trim();
 const sanitizePhone = (value) => value.replace(/\D/g, '').slice(0, 10);
 
 const validatePatientInfo = (info, { requireEmail }) => {
   const errors = {};
-  const name = (info.fullName || '').trim();
+  const name = normalizeName(info.fullName);
   const phone = (info.phone || '').trim();
   const email = (info.email || '').trim();
 
@@ -454,7 +457,18 @@ function CreateAppointmentModalContent({
   );
   const [bookedTimes, setBookedTimes] = useState([]);
   const [loadingSlots, setLoadingSlots] = useState(false);
+  const [dentistAppointmentsMap, setDentistAppointmentsMap] = useState({});
+  const [loadingDentistSchedules, setLoadingDentistSchedules] = useState(false);
+  const [now, setNow] = useState(() => new Date());
   const [submitting, setSubmitting] = useState(false);
+
+  // Cập nhật đồng hồ thực mỗi 30 giây để ẩn khung giờ đã qua khi đang mở form
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setNow(new Date());
+    }, 30000);
+    return () => clearInterval(timer);
+  }, []);
 
   // Step 1: Dịch vụ / Lý do khám
   const [activeTab, setActiveTab] = useState(initialFormState.activeTab);
@@ -725,50 +739,11 @@ function CreateAppointmentModalContent({
     targetDoctor,
   ]);
 
-  // Kiểm tra danh sách khung giờ đã có lịch hẹn của bác sĩ từ DB theo ngày đã chọn
-  useEffect(() => {
-    if (!selectedDentist?.id || !selectedDate) {
-      setBookedTimes([]);
-      return;
-    }
-
-    let isMounted = true;
-    setLoadingSlots(true);
-
-    getDentistBookedTimesByDate(
-      selectedDentist.id,
-      selectedDate,
-      isEditMode ? targetData?.id : null
-    )
-      .then((times) => {
-        if (!isMounted) return;
-        setBookedTimes(times);
-        setSelectedTime((currentTime) => {
-          if (!times.includes(currentTime)) return currentTime;
-          return [...MORNING_SLOTS, ...AFTERNOON_SLOTS, ...EVENING_SLOTS]
-            .find((time) => !times.includes(time)) || '';
-        });
-      })
-      .catch((err) => {
-        console.warn('Lỗi lấy danh sách giờ hẹn đã đặt của bác sĩ:', err);
-        if (isMounted) setBookedTimes([]);
-      })
-      .finally(() => {
-        if (isMounted) setLoadingSlots(false);
-      });
-
-    return () => {
-      isMounted = false;
-    };
-  }, [selectedDentist?.id, selectedDate, isEditMode, targetData?.id]);
-
-  // Filtered Services for Step 1
+  // Filtered Services (Reasons / Symptoms) for Step 1
   const filteredServices = useMemo(() => {
     if (activeTab === 'ALL') return services;
     if (activeTab === 'OTHER') {
-      return services.filter(
-        (s) => !['KHAM_DIEU_TRI', 'RANG_SU', 'TAY_TRANG', 'IMPLANT', 'NIENG_RANG'].includes(s.category)
-      );
+      return services.filter((s) => !KNOWN_REASON_CATEGORIES.includes(s.category));
     }
     return services.filter((s) => s.category === activeTab);
   }, [services, activeTab]);
@@ -815,6 +790,101 @@ function CreateAppointmentModalContent({
     return list;
   }, [dentists, selectedBranch, specialtyFilter]);
 
+  // Tải lịch hẹn của các bác sĩ thuộc chi nhánh (1 request / bác sĩ, cache trong phiên mở modal)
+  useEffect(() => {
+    const missingDentists = availableDentists.filter(
+      (doc) => doc?.id && isValidUUID(doc.id) && dentistAppointmentsMap[doc.id] === undefined
+    );
+    if (missingDentists.length === 0) return;
+
+    let isMounted = true;
+    setLoadingDentistSchedules(true);
+
+    Promise.all(
+      missingDentists.map(async (doc) => {
+        try {
+          const list = await getDentistAppointments(doc.id);
+          return [doc.id, Array.isArray(list) ? list : []];
+        } catch (err) {
+          console.warn('Lỗi tải lịch bác sĩ:', doc.id, err);
+          return [doc.id, []];
+        }
+      })
+    )
+      .then((entries) => {
+        if (!isMounted) return;
+        setDentistAppointmentsMap((prev) => {
+          const next = { ...prev };
+          entries.forEach(([id, list]) => {
+            next[id] = list;
+          });
+          return next;
+        });
+      })
+      .finally(() => {
+        if (isMounted) setLoadingDentistSchedules(false);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [availableDentists, dentistAppointmentsMap]);
+
+  // Helper tính các khung giờ rảnh của từng bác sĩ theo ngày đang chọn
+  const getDoctorAvailabilityForDate = (doctorId) => {
+    const rawList = dentistAppointmentsMap[doctorId];
+    if (rawList === undefined) {
+      return { loading: true, freeSlots: [], bookedSlots: [], totalFutureSlots: 0 };
+    }
+    const excludeId = isEditMode ? targetData?.id : null;
+    const booked = extractBookedTimesForDate(rawList, selectedDate, excludeId);
+    const futureSlots = BOOKABLE_SLOT_TIMES.filter((t) => !isPastTimeSlot(selectedDate, t, now));
+    const freeSlots = futureSlots.filter((t) => !booked.includes(t));
+    return {
+      loading: false,
+      freeSlots,
+      bookedSlots: booked.filter((t) => futureSlots.includes(t)),
+      totalFutureSlots: futureSlots.length,
+    };
+  };
+
+  // Kiểm tra danh sách khung giờ đã có lịch hẹn của bác sĩ từ DB theo ngày đã chọn
+  useEffect(() => {
+    if (!selectedDentist?.id || !selectedDate) {
+      setBookedTimes([]);
+      return;
+    }
+
+    const excludeId = isEditMode ? targetData?.id : null;
+    if (dentistAppointmentsMap[selectedDentist.id] !== undefined) {
+      setBookedTimes(
+        extractBookedTimesForDate(dentistAppointmentsMap[selectedDentist.id], selectedDate, excludeId)
+      );
+      setLoadingSlots(false);
+      return;
+    }
+
+    let isMounted = true;
+    setLoadingSlots(true);
+
+    getDentistBookedTimesByDate(selectedDentist.id, selectedDate, excludeId)
+      .then((times) => {
+        if (!isMounted) return;
+        setBookedTimes(times);
+      })
+      .catch((err) => {
+        console.warn('Lỗi lấy danh sách giờ hẹn đã đặt của bác sĩ:', err);
+        if (isMounted) setBookedTimes([]);
+      })
+      .finally(() => {
+        if (isMounted) setLoadingSlots(false);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [selectedDentist?.id, selectedDate, isEditMode, targetData?.id, dentistAppointmentsMap]);
+
   // Ensure a dentist is selected when branch changes
   useEffect(() => {
     if (availableDentists.length > 0) {
@@ -829,14 +899,98 @@ function CreateAppointmentModalContent({
 
   // Mini Calendar generation logic for Step 3
   const todayStr = getTodayYMD();
+  const currentTimeHM = getCurrentTimeHM(now);
+  const isSelectedDateToday = selectedDate === todayStr;
+
+  const visibleMorningSlots = useMemo(
+    () => MORNING_SLOTS.filter((time) => !isPastTimeSlot(selectedDate, time, now)),
+    [selectedDate, now]
+  );
+  const visibleAfternoonSlots = useMemo(
+    () => AFTERNOON_SLOTS.filter((time) => !isPastTimeSlot(selectedDate, time, now)),
+    [selectedDate, now]
+  );
+  const visibleEveningSlots = useMemo(
+    () => EVENING_SLOTS.filter((time) => !isPastTimeSlot(selectedDate, time, now)),
+    [selectedDate, now]
+  );
+  const visibleAllSlots = useMemo(
+    () => [...visibleMorningSlots, ...visibleAfternoonSlots, ...visibleEveningSlots],
+    [visibleMorningSlots, visibleAfternoonSlots, visibleEveningSlots]
+  );
+  const availableFreeSlots = useMemo(
+    () => visibleAllSlots.filter((time) => !bookedTimes.includes(time)),
+    [visibleAllSlots, bookedTimes]
+  );
+  const bookedVisibleCount = useMemo(
+    () => visibleAllSlots.filter((time) => bookedTimes.includes(time)).length,
+    [visibleAllSlots, bookedTimes]
+  );
+
+  const selectableTimeOptions = useMemo(
+    () => getSelectableTimeOptions(selectedDate, now, 8, 20),
+    [selectedDate, now]
+  );
+
+  const handleCustomTimeChange = async (time) => {
+    if (!time) return;
+    if (isPastTimeSlot(selectedDate, time, new Date())) {
+      toast.error('Khung giờ này đã qua so với giờ hiện tại, vui lòng chọn giờ khác.');
+      return;
+    }
+    if (time < '08:00' || time > '20:00') {
+      toast.error('Vui lòng chọn giờ trong khung làm việc (08:00 - 20:00).');
+      return;
+    }
+    if (bookedTimes.includes(time)) {
+      toast.error('Khung giờ này đã có lịch của bác sĩ.');
+      return;
+    }
+    if (selectedDentist?.id && selectedDate) {
+      try {
+        const appointments = await checkDentistAppointmentSlot(
+          selectedDentist.id,
+          selectedDate,
+          time
+        );
+        const hasConflict = appointments.some(
+          (appointment) =>
+            !isEditMode ||
+            String(appointment.id) !== String(targetData?.id)
+        );
+        if (hasConflict) {
+          toast.error('Khung giờ này đã có lịch của bác sĩ.');
+          return;
+        }
+      } catch (error) {
+        console.warn('Lỗi kiểm tra giờ hẹn tùy ý:', error);
+        toast.error('Không thể kiểm tra khung giờ này.');
+        return;
+      }
+    }
+    setSelectedTime(time);
+  };
+
+  // Tự động chọn khung giờ khả dụng tiếp theo nếu giờ hiện tại bị quá hoặc trùng lịch
+  useEffect(() => {
+    if (loadingSlots) return;
+    setSelectedTime((currentTime) => {
+      const invalidTime =
+        !currentTime ||
+        isPastTimeSlot(selectedDate, currentTime, now) ||
+        bookedTimes.includes(currentTime);
+      if (!invalidTime) return currentTime;
+      return availableFreeSlots[0] || '';
+    });
+  }, [selectedDate, bookedTimes, now, loadingSlots, availableFreeSlots]);
+
   const isPrevMonthDisabled = useMemo(() => {
-    const now = new Date();
     return (
       calendarMonth.getFullYear() < now.getFullYear() ||
       (calendarMonth.getFullYear() === now.getFullYear() &&
         calendarMonth.getMonth() <= now.getMonth())
     );
-  }, [calendarMonth]);
+  }, [calendarMonth, now]);
 
   const calendarDays = useMemo(() => {
     const year = calendarMonth.getFullYear();
@@ -938,6 +1092,11 @@ function CreateAppointmentModalContent({
       setStep(3);
       return;
     }
+    if (isPastTimeSlot(selectedDate, selectedTime, new Date())) {
+      toast.error('Khung giờ này đã qua so với giờ hiện tại, vui lòng chọn khung giờ khác.');
+      setStep(3);
+      return;
+    }
     if (bookedTimes.includes(selectedTime)) {
       toast.error('Khung giờ này đã có lịch của bác sĩ, vui lòng chọn giờ khác.');
       setStep(3);
@@ -956,7 +1115,7 @@ function CreateAppointmentModalContent({
         patientId: isValidUUID(targetData?.patientId) ? targetData.patientId : null,
         branchId: selectedBranch?.branchId || selectedBranch?.id || null,
         branchName: selectedBranch?.branchName || null,
-        fullName: patientInfo.fullName.trim(),
+        fullName: normalizeName(patientInfo.fullName),
         phone: patientInfo.phone.trim(),
         email: patientInfo.email?.trim() || '',
         gender: patientInfo.gender || 'Nam',
@@ -1144,10 +1303,13 @@ function CreateAppointmentModalContent({
                         required
                         value={patientInfo.fullName}
                         maxLength={100}
-                        onChange={(e) => setPatientInfo({ ...patientInfo, fullName: sanitizeName(e.target.value) })}
-                        onBlur={() => {
+                        onChange={(e) =>
+                          setPatientInfo((prev) => ({ ...prev, fullName: e.target.value }))
+                        }
+                        onBlur={(e) => {
+                          const normalized = normalizeName(e.target.value);
                           setPatientTouched((t) => ({ ...t, fullName: true }));
-                          setPatientInfo((p) => ({ ...p, fullName: (p.fullName || '').trim() }));
+                          setPatientInfo((prev) => ({ ...prev, fullName: normalized }));
                         }}
                         placeholder="Ví dụ: Nguyễn Văn An"
                         className={`w-full pl-8 pr-3 py-2 rounded-md border text-xs font-semibold text-slate-800 focus:outline-none focus:ring-1 shadow-2xs ${showFieldError('fullName') ? 'border-rose-400 focus:ring-rose-500 focus:border-rose-500' : 'border-slate-300 focus:ring-teal-700 focus:border-teal-700'}`}
@@ -1298,7 +1460,7 @@ function CreateAppointmentModalContent({
               {activeTab === 'OTHER' && (
                 <div className="bg-white p-3 rounded-lg border border-teal-700/40 bg-teal-50/30 shadow-2xs space-y-1.5 animate-in fade-in duration-100">
                   <label className="block text-[11px] font-bold text-slate-800">
-                    Nhập chi tiết lý do khám / dịch vụ theo yêu cầu: <span className="text-rose-500">*</span>
+                    Nhập chi tiết lý do khám / triệu chứng bệnh nhân gặp phải: <span className="text-rose-500">*</span>
                   </label>
                   <input
                     type="text"
@@ -1312,22 +1474,22 @@ function CreateAppointmentModalContent({
                         serviceName: val || 'Khám theo yêu cầu',
                         price: 0,
                         estimatedDuration: 30,
-                        description: val || 'Khám theo yêu cầu bệnh nhân',
+                        description: val || 'Triệu chứng / lý do do bệnh nhân cung cấp',
                         category: 'OTHER',
-                        categoryLabel: 'Khác',
+                        categoryLabel: 'Lý do khác',
                       });
                     }}
-                    placeholder="Ví dụ: Đau nhức răng hàm dưới, tư vấn niềng răng mắc cài..."
+                    placeholder="Ví dụ: Đau nhức răng hàm dưới bên trái khi ăn đồ lạnh, sưng lợi 2 ngày..."
                     className="w-full px-3 py-2 rounded-md border border-slate-300 text-xs font-semibold text-slate-800 focus:border-teal-700 focus:outline-none focus:ring-1 focus:ring-teal-700/30 bg-white"
                   />
                 </div>
               )}
 
-              {/* Service Cards Grid */}
+              {/* Reason / Symptom Cards Grid */}
               {loadingServices ? (
                 <div className="p-8 text-center bg-white rounded-lg border border-slate-200">
                   <div className="h-6 w-6 border-2 border-teal-700 border-t-transparent rounded-full animate-spin mx-auto mb-2" />
-                  <p className="text-xs font-semibold text-slate-600">Đang tải danh mục dịch vụ từ cơ sở dữ liệu...</p>
+                  <p className="text-xs font-semibold text-slate-600">Đang tải danh mục lý do khám bệnh...</p>
                 </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-[380px] overflow-y-auto pr-1">
@@ -1436,7 +1598,7 @@ function CreateAppointmentModalContent({
 
               {/* Right Column: Chọn bác sĩ */}
               <div className="lg:col-span-7 space-y-2.5">
-                <div className="flex items-center justify-between pb-1 border-b border-slate-200">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-slate-200">
                   <div>
                     <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
                       <Stethoscope className="h-3.5 w-3.5 text-teal-700" />
@@ -1447,22 +1609,65 @@ function CreateAppointmentModalContent({
                     </p>
                   </div>
 
-                  {/* Specialty Filter Dropdown */}
-                  <select
-                    value={specialtyFilter}
-                    onChange={(e) => setSpecialtyFilter(e.target.value)}
-                    className="text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-md px-2.5 py-1 focus:outline-none focus:ring-1 focus:ring-teal-700"
-                  >
-                    <option value="ALL">Tất cả chuyên khoa</option>
-                    <option value="Implant">Implant</option>
-                    <option value="Răng sứ">Răng sứ thẩm mỹ</option>
-                    <option value="Nha chu">Nha chu</option>
-                    <option value="Tổng quát">Tổng quát</option>
-                    <option value="Niềng">Niềng răng</option>
-                  </select>
+                  <div className="flex items-center gap-1.5">
+                    {/* Specialty Filter Dropdown */}
+                    <select
+                      value={specialtyFilter}
+                      onChange={(e) => setSpecialtyFilter(e.target.value)}
+                      className="text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-md px-2 py-1 focus:outline-none focus:ring-1 focus:ring-teal-700"
+                    >
+                      <option value="ALL">Tất cả chuyên khoa</option>
+                      <option value="Implant">Implant</option>
+                      <option value="Răng sứ">Răng sứ thẩm mỹ</option>
+                      <option value="Nha chu">Nha chu</option>
+                      <option value="Tổng quát">Tổng quát</option>
+                      <option value="Niềng">Niềng răng</option>
+                    </select>
+                  </div>
                 </div>
 
-                <div className="space-y-2 overflow-y-auto pr-1 max-h-[440px]">
+                {/* Quick date selector to view each doctor's free slots */}
+                <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200">
+                  <span className="text-[11px] font-semibold text-slate-600 flex items-center gap-1.5">
+                    <Calendar className="h-3.5 w-3.5 text-teal-700" />
+                    Xem giờ trống ngày:
+                    <strong className="text-teal-800">{formatShortDateVI(selectedDate)}</strong>
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const d = new Date();
+                        setSelectedDate(formatYMD(d));
+                        setCalendarMonth(new Date(d.getFullYear(), d.getMonth(), 1));
+                      }}
+                      className={`px-2 py-0.5 rounded text-[10px] font-bold border transition-colors cursor-pointer ${
+                        isSelectedDateToday
+                          ? 'bg-teal-700 text-white border-teal-700'
+                          : 'bg-slate-50 text-teal-700 border-teal-700/30 hover:bg-teal-50'
+                      }`}
+                    >
+                      Hôm nay
+                    </button>
+                    <input
+                      type="date"
+                      min={todayStr}
+                      value={selectedDate}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (!val || val < todayStr) return;
+                        setSelectedDate(val);
+                        const parts = val.split('-');
+                        if (parts.length === 3) {
+                          setCalendarMonth(new Date(Number(parts[0]), Number(parts[1]) - 1, 1));
+                        }
+                      }}
+                      className="px-2 py-0.5 text-[11px] font-bold text-slate-800 bg-slate-50 border border-slate-200 rounded focus:outline-none focus:ring-1 focus:ring-teal-700 cursor-pointer"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-2 overflow-y-auto pr-1 max-h-[400px]">
                   {availableDentists.length === 0 ? (
                     <div className="p-6 text-center bg-white rounded-lg border border-slate-200">
                       <User className="h-7 w-7 text-slate-300 mx-auto mb-1.5" />
@@ -1472,46 +1677,95 @@ function CreateAppointmentModalContent({
                   ) : (
                     availableDentists.map((doc) => {
                       const isSelected = selectedDentist?.id === doc.id;
+                      const avail = getDoctorAvailabilityForDate(doc.id);
+                      const previewSlots = avail.freeSlots.slice(0, 7);
+                      const extraFreeCount = Math.max(0, avail.freeSlots.length - previewSlots.length);
                       return (
                         <div
                           key={doc.id}
-                          className={`p-2.5 rounded-lg border transition-all flex items-center justify-between gap-3 select-none ${isSelected
+                          className={`p-2.5 rounded-lg border transition-all space-y-2 select-none ${isSelected
                             ? 'border-teal-700 bg-teal-50/50 shadow-2xs ring-1 ring-teal-700/30'
                             : 'border-slate-200 bg-white hover:border-teal-700/40'
                             }`}
                         >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <DoctorAvatar src={doc.avatar} name={doc.name} className="h-10 w-10" />
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-1.5">
-                                <h4 className="text-xs font-bold text-slate-800 truncate">{doc.name}</h4>
-                                <span className="inline-flex items-center gap-0.5 text-[9px] font-bold text-teal-800 bg-teal-50 border border-teal-200/80 px-1.5 py-0.2 rounded">
-                                  <Award size={10} /> {doc.experienceYears || 10}+ năm KN
-                                </span>
-                              </div>
-                              <p className="text-[11px] text-slate-500 font-medium truncate mt-0.5">
-                                {doc.specialization}
-                              </p>
-                              <div className="flex items-center gap-1.5 mt-0.5 text-[11px]">
-                                <span className="inline-flex items-center gap-0.5 text-amber-500 font-bold">
-                                  <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
-                                  {typeof doc.rating === 'number' ? doc.rating.toFixed(1) : doc.rating || '5.0'}
-                                </span>
-                                <span className="text-slate-400">({doc.reviewCount || 100} đánh giá)</span>
+                          <div className="flex items-center justify-between gap-3">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <DoctorAvatar src={doc.avatar} name={doc.name} className="h-10 w-10" />
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5">
+                                  <h4 className="text-xs font-bold text-slate-800 truncate">{doc.name}</h4>
+                                  <span className="inline-flex items-center gap-0.5 text-[9px] font-bold text-teal-800 bg-teal-50 border border-teal-200/80 px-1.5 py-0.2 rounded shrink-0">
+                                    <Award size={10} /> {doc.experienceYears || 10}+ năm KN
+                                  </span>
+                                </div>
+                                <p className="text-[11px] text-slate-500 font-medium truncate mt-0.5">
+                                  {doc.specialization}
+                                </p>
+                                <div className="flex items-center gap-1.5 mt-0.5 text-[11px]">
+                                  <span className="inline-flex items-center gap-0.5 text-amber-500 font-bold">
+                                    <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
+                                    {typeof doc.rating === 'number' ? doc.rating.toFixed(1) : doc.rating || '5.0'}
+                                  </span>
+                                  <span className="text-slate-400">({doc.reviewCount || 100} đánh giá)</span>
+                                </div>
                               </div>
                             </div>
+
+                            <button
+                              type="button"
+                              onClick={() => setSelectedDentist(doc)}
+                              className={`px-3 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer shrink-0 ${isSelected
+                                ? 'bg-teal-700 text-white shadow-2xs font-bold'
+                                : 'bg-slate-100 text-slate-700 hover:bg-teal-50 hover:text-teal-700'
+                                }`}
+                            >
+                              {isSelected ? 'Đã chọn' : 'Chọn'}
+                            </button>
                           </div>
 
-                          <button
-                            type="button"
-                            onClick={() => setSelectedDentist(doc)}
-                            className={`px-3 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer ${isSelected
-                              ? 'bg-teal-700 text-white shadow-2xs font-bold'
-                              : 'bg-slate-100 text-slate-700 hover:bg-teal-50 hover:text-teal-700'
-                              }`}
-                          >
-                            {isSelected ? 'Đã chọn' : 'Chọn'}
-                          </button>
+                          {/* Khung giờ rảnh trong ngày của bác sĩ */}
+                          <div className="pt-1.5 border-t border-slate-100 flex flex-wrap items-center gap-1.5">
+                            <span className="inline-flex items-center gap-1 text-[10px] font-bold text-slate-500 mr-0.5">
+                              <Clock className="h-3 w-3 text-teal-700" />
+                              Giờ trống:
+                            </span>
+                            {avail.loading || loadingDentistSchedules ? (
+                              <span className="text-[10px] text-slate-400 italic">Đang kiểm tra...</span>
+                            ) : avail.totalFutureSlots === 0 ? (
+                              <span className="text-[10px] font-semibold text-slate-500 bg-slate-100 px-2 py-0.5 rounded">
+                                Hết giờ làm việc hôm nay
+                              </span>
+                            ) : avail.freeSlots.length === 0 ? (
+                              <span className="text-[10px] font-semibold text-rose-700 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded">
+                                Đã kín lịch ngày {formatShortDateVI(selectedDate)}
+                              </span>
+                            ) : (
+                              <>
+                                <span
+                                  className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${
+                                    avail.freeSlots.length <= 3
+                                      ? 'text-amber-800 bg-amber-50 border-amber-200'
+                                      : 'text-emerald-800 bg-emerald-50 border-emerald-200'
+                                  }`}
+                                >
+                                  {avail.freeSlots.length}/{avail.totalFutureSlots} trống
+                                </span>
+                                {previewSlots.map((slot) => (
+                                  <span
+                                    key={slot}
+                                    className="px-1.5 py-0.5 rounded text-[10px] font-bold border bg-white text-teal-800 border-teal-200 select-none"
+                                  >
+                                    {slot}
+                                  </span>
+                                ))}
+                                {extraFreeCount > 0 && (
+                                  <span className="text-[10px] font-semibold text-slate-500 px-1">
+                                    +{extraFreeCount} giờ khác
+                                  </span>
+                                )}
+                              </>
+                            )}
+                          </div>
                         </div>
                       );
                     })
@@ -1655,173 +1909,246 @@ function CreateAppointmentModalContent({
                     <h3 className="text-xs font-bold text-slate-800">Khung giờ khám</h3>
                     {loadingSlots ? (
                       <span className="text-[10px] text-teal-600 italic">Đang kiểm tra lịch trống...</span>
-                    ) : bookedTimes.length > 0 ? (
-                      <span className="text-[10px] text-amber-600 font-medium">Bác sĩ có {bookedTimes.length} giờ đã kín</span>
+                    ) : visibleAllSlots.length === 0 ? (
+                      <span className="text-[10px] text-rose-600 font-medium">Đã hết giờ khám hôm nay</span>
                     ) : (
-                      <span className="text-[10px] text-emerald-600 font-medium">Tất cả khung giờ đều sẵn sàng</span>
+                      <span className="text-[10px] font-medium">
+                        <span className="text-emerald-600 font-semibold">
+                          Còn {availableFreeSlots.length} giờ trống
+                        </span>
+                        {bookedVisibleCount > 0 && (
+                          <span className="text-amber-600"> • {bookedVisibleCount} đã kín</span>
+                        )}
+                      </span>
                     )}
                   </div>
                   <span className="text-[11px] font-extrabold text-teal-800 bg-teal-50 px-2 py-0.5 rounded-md border border-teal-700/20">
-                    {selectedTime}
+                    {selectedTime || '--:--'}
                   </span>
                 </div>
 
-                <div className="space-y-2 overflow-y-auto pr-1 max-h-[350px]">
-                  {/* Buổi sáng */}
-                  <div>
-                    <div className="flex items-center gap-1 text-[11px] font-bold text-slate-700 mb-1">
-                      <Clock className="h-3 w-3 text-teal-700" />
-                      Sáng (08:00 - 11:30)
-                    </div>
-                    <div className="grid grid-cols-4 gap-1">
-                      {MORNING_SLOTS.map((time) => {
-                        const isSelected = selectedTime === time;
-                        const isBooked = bookedTimes.includes(time);
-                        return (
-                          <button
-                            key={time}
-                            type="button"
-                            disabled={isBooked}
-                            title={isBooked ? 'Bác sĩ đã có lịch khám vào khung giờ này' : `Chọn giờ ${time}`}
-                            onClick={() => !isBooked && setSelectedTime(time)}
-                            className={`relative py-1.5 rounded-md text-xs font-semibold transition-all ${
-                              isBooked
-                                ? 'bg-amber-100 text-amber-800 border border-amber-300 line-through cursor-not-allowed'
-                                : isSelected
-                                ? 'bg-teal-700 text-white shadow-2xs font-bold cursor-pointer'
-                                : 'bg-slate-50 hover:bg-teal-50 hover:text-teal-700 text-slate-700 border border-slate-200 cursor-pointer'
-                            }`}
-                          >
-                            {time}
-                            {isBooked && (
-                              <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-rose-500 ring-1 ring-white" />
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
+                {/* Chú thích trạng thái khung giờ */}
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-slate-500">
+                  <span className="inline-flex items-center gap-1">
+                    <span className="h-2.5 w-2.5 rounded-xs bg-slate-50 border border-slate-300" />
+                    Trống
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="h-2.5 w-2.5 rounded-xs bg-amber-100 border border-amber-300" />
+                    Đã đặt
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="h-2.5 w-2.5 rounded-xs bg-teal-700" />
+                    Đang chọn
+                  </span>
+                  {isSelectedDateToday && (
+                    <span className="text-slate-400 italic ml-auto">
+                      Đã ẩn giờ qua ({currentTimeHM})
+                    </span>
+                  )}
+                </div>
 
-                  {/* Buổi chiều */}
-                  <div>
-                    <div className="flex items-center gap-1 text-[11px] font-bold text-slate-700 mb-1">
-                      <Clock className="h-3 w-3 text-amber-500" />
-                      Chiều (13:30 - 17:00)
+                <div className="space-y-2 overflow-y-auto pr-1 max-h-[330px]">
+                  {visibleAllSlots.length === 0 ? (
+                    <div className="p-4 rounded-lg bg-slate-50 border border-slate-200 text-center space-y-1">
+                      <Clock className="h-5 w-5 text-slate-400 mx-auto" />
+                      <p className="text-xs font-bold text-slate-700">
+                        Đã hết khung giờ khám trong hôm nay
+                      </p>
+                      <p className="text-[11px] text-slate-500">
+                        Các khung giờ trước {currentTimeHM} đã bị ẩn. Vui lòng chọn ngày khác.
+                      </p>
                     </div>
-                    <div className="grid grid-cols-4 gap-1">
-                      {AFTERNOON_SLOTS.map((time) => {
-                        const isSelected = selectedTime === time;
-                        const isBooked = bookedTimes.includes(time);
-                        return (
-                          <button
-                            key={time}
-                            type="button"
-                            disabled={isBooked}
-                            title={isBooked ? 'Bác sĩ đã có lịch khám vào khung giờ này' : `Chọn giờ ${time}`}
-                            onClick={() => !isBooked && setSelectedTime(time)}
-                            className={`relative py-1.5 rounded-md text-xs font-semibold transition-all ${
-                              isBooked
-                                ? 'bg-amber-100 text-amber-800 border border-amber-300 line-through cursor-not-allowed'
-                                : isSelected
-                                ? 'bg-teal-700 text-white shadow-2xs font-bold cursor-pointer'
-                                : 'bg-slate-50 hover:bg-teal-50 hover:text-teal-700 text-slate-700 border border-slate-200 cursor-pointer'
-                            }`}
-                          >
-                            {time}
-                            {isBooked && (
-                              <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-rose-500 ring-1 ring-white" />
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Buổi tối */}
-                  <div>
-                    <div className="flex items-center gap-1 text-[11px] font-bold text-slate-700 mb-1">
-                      <Clock className="h-3 w-3 text-indigo-500" />
-                      Tối (17:30 - 20:00)
-                    </div>
-                    <div className="grid grid-cols-3 gap-1">
-                      {EVENING_SLOTS.map((time) => {
-                        const isSelected = selectedTime === time;
-                        const isBooked = bookedTimes.includes(time);
-                        return (
-                          <button
-                            key={time}
-                            type="button"
-                            disabled={isBooked}
-                            title={isBooked ? 'Bác sĩ đã có lịch khám vào khung giờ này' : `Chọn giờ ${time}`}
-                            onClick={() => !isBooked && setSelectedTime(time)}
-                            className={`relative py-1.5 rounded-md text-xs font-semibold transition-all ${
-                              isBooked
-                                ? 'bg-amber-100 text-amber-800 border border-amber-300 line-through cursor-not-allowed'
-                                : isSelected
-                                ? 'bg-teal-700 text-white shadow-2xs font-bold cursor-pointer'
-                                : 'bg-slate-50 hover:bg-teal-50 hover:text-teal-700 text-slate-700 border border-slate-200 cursor-pointer'
-                            }`}
-                          >
-                            {time}
-                            {isBooked && (
-                              <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-rose-500 ring-1 ring-white" />
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Nhập giờ tùy ý */}
-                  <div className="pt-2 border-t border-slate-100">
-                    <label className="block text-[11px] font-bold text-slate-700 mb-1 flex items-center justify-between">
-                      <span className="flex items-center gap-1">
-                        <Clock className="h-3 w-3 text-teal-700" />
-                        Hoặc nhập giờ khám:
-                      </span>
-                    </label>
-                    <div className="flex items-center gap-1.5">
-                      <input
-                        type="time"
-                        value={selectedTime}
-                        onChange={async (e) => {
-                          const time = e.target.value;
-                          if (!time) return;
-                          if (bookedTimes.includes(time)) {
-                            toast.error('Khung giờ này đã có lịch của bác sĩ.');
-                            return;
-                          }
-                          if (selectedDentist?.id && selectedDate) {
-                            try {
-                              const appointments = await checkDentistAppointmentSlot(
-                                selectedDentist.id,
-                                selectedDate,
-                                time
+                  ) : (
+                    <>
+                      {/* Buổi sáng */}
+                      {visibleMorningSlots.length > 0 && (
+                        <div>
+                          <div className="flex items-center justify-between text-[11px] font-bold text-slate-700 mb-1">
+                            <span className="flex items-center gap-1">
+                              <Clock className="h-3 w-3 text-teal-700" />
+                              Sáng (08:00 - 11:30)
+                            </span>
+                            <span className="text-[10px] font-semibold text-emerald-700">
+                              {visibleMorningSlots.filter((t) => !bookedTimes.includes(t)).length} trống
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-4 gap-1">
+                            {visibleMorningSlots.map((time) => {
+                              const isSelected = selectedTime === time;
+                              const isBooked = bookedTimes.includes(time);
+                              return (
+                                <button
+                                  key={time}
+                                  type="button"
+                                  disabled={isBooked}
+                                  title={isBooked ? 'Bác sĩ đã có lịch khám vào khung giờ này' : `Chọn giờ ${time}`}
+                                  onClick={() => !isBooked && setSelectedTime(time)}
+                                  className={`relative py-1.5 rounded-md text-xs font-semibold transition-all ${
+                                    isBooked
+                                      ? 'bg-amber-100 text-amber-800 border border-amber-300 line-through cursor-not-allowed'
+                                      : isSelected
+                                      ? 'bg-teal-700 text-white shadow-2xs font-bold cursor-pointer'
+                                      : 'bg-slate-50 hover:bg-teal-50 hover:text-teal-700 text-slate-700 border border-slate-200 cursor-pointer'
+                                  }`}
+                                >
+                                  {time}
+                                  {isBooked && (
+                                    <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-rose-500 ring-1 ring-white" />
+                                  )}
+                                </button>
                               );
-                              const hasConflict = appointments.some(
-                                (appointment) =>
-                                  !isEditMode ||
-                                  String(appointment.id) !== String(targetData?.id)
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Buổi chiều */}
+                      {visibleAfternoonSlots.length > 0 && (
+                        <div>
+                          <div className="flex items-center justify-between text-[11px] font-bold text-slate-700 mb-1">
+                            <span className="flex items-center gap-1">
+                              <Clock className="h-3 w-3 text-amber-500" />
+                              Chiều (13:30 - 17:00)
+                            </span>
+                            <span className="text-[10px] font-semibold text-emerald-700">
+                              {visibleAfternoonSlots.filter((t) => !bookedTimes.includes(t)).length} trống
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-4 gap-1">
+                            {visibleAfternoonSlots.map((time) => {
+                              const isSelected = selectedTime === time;
+                              const isBooked = bookedTimes.includes(time);
+                              return (
+                                <button
+                                  key={time}
+                                  type="button"
+                                  disabled={isBooked}
+                                  title={isBooked ? 'Bác sĩ đã có lịch khám vào khung giờ này' : `Chọn giờ ${time}`}
+                                  onClick={() => !isBooked && setSelectedTime(time)}
+                                  className={`relative py-1.5 rounded-md text-xs font-semibold transition-all ${
+                                    isBooked
+                                      ? 'bg-amber-100 text-amber-800 border border-amber-300 line-through cursor-not-allowed'
+                                      : isSelected
+                                      ? 'bg-teal-700 text-white shadow-2xs font-bold cursor-pointer'
+                                      : 'bg-slate-50 hover:bg-teal-50 hover:text-teal-700 text-slate-700 border border-slate-200 cursor-pointer'
+                                  }`}
+                                >
+                                  {time}
+                                  {isBooked && (
+                                    <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-rose-500 ring-1 ring-white" />
+                                  )}
+                                </button>
                               );
-                              if (hasConflict) {
-                                toast.error('Khung giờ này đã có lịch của bác sĩ.');
-                                return;
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Buổi tối */}
+                      {visibleEveningSlots.length > 0 && (
+                        <div>
+                          <div className="flex items-center justify-between text-[11px] font-bold text-slate-700 mb-1">
+                            <span className="flex items-center gap-1">
+                              <Clock className="h-3 w-3 text-indigo-500" />
+                              Tối (17:30 - 20:00)
+                            </span>
+                            <span className="text-[10px] font-semibold text-emerald-700">
+                              {visibleEveningSlots.filter((t) => !bookedTimes.includes(t)).length} trống
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-3 gap-1">
+                            {visibleEveningSlots.map((time) => {
+                              const isSelected = selectedTime === time;
+                              const isBooked = bookedTimes.includes(time);
+                              return (
+                                <button
+                                  key={time}
+                                  type="button"
+                                  disabled={isBooked}
+                                  title={isBooked ? 'Bác sĩ đã có lịch khám vào khung giờ này' : `Chọn giờ ${time}`}
+                                  onClick={() => !isBooked && setSelectedTime(time)}
+                                  className={`relative py-1.5 rounded-md text-xs font-semibold transition-all ${
+                                    isBooked
+                                      ? 'bg-amber-100 text-amber-800 border border-amber-300 line-through cursor-not-allowed'
+                                      : isSelected
+                                      ? 'bg-teal-700 text-white shadow-2xs font-bold cursor-pointer'
+                                      : 'bg-slate-50 hover:bg-teal-50 hover:text-teal-700 text-slate-700 border border-slate-200 cursor-pointer'
+                                  }`}
+                                >
+                                  {time}
+                                  {isBooked && (
+                                    <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-rose-500 ring-1 ring-white" />
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  )}
+
+                  {/* Nhập giờ tùy ý (ẩn các giờ/phút đã qua trong ngày) */}
+                  {selectableTimeOptions.hours.length > 0 && (() => {
+                    const [curH = '', curM = ''] = (selectedTime || '').split(':');
+                    const activeHour = selectableTimeOptions.hours.includes(curH)
+                      ? curH
+                      : selectableTimeOptions.hours[0];
+                    const minuteOptions = selectableTimeOptions.getMinutesForHour(activeHour);
+                    const activeMinute = minuteOptions.includes(curM) ? curM : minuteOptions[0] || '';
+                    return (
+                      <div className="pt-2 border-t border-slate-100">
+                        <label className="block text-[11px] font-bold text-slate-700 mb-1 flex items-center justify-between">
+                          <span className="flex items-center gap-1">
+                            <Clock className="h-3 w-3 text-teal-700" />
+                            Hoặc chọn giờ khám (08:00 - 20:00):
+                          </span>
+                        </label>
+                        <div className="flex items-center gap-1.5">
+                          <select
+                            aria-label="Chọn giờ khám"
+                            value={activeHour}
+                            onChange={(e) => {
+                              const nextHour = e.target.value;
+                              const nextMinutes = selectableTimeOptions.getMinutesForHour(nextHour);
+                              const nextMin = nextMinutes.includes(activeMinute)
+                                ? activeMinute
+                                : nextMinutes[0];
+                              if (nextMin !== undefined) {
+                                handleCustomTimeChange(`${nextHour}:${nextMin}`);
                               }
-                            } catch (error) {
-                              console.warn('Lỗi kiểm tra giờ hẹn tùy ý:', error);
-                              toast.error('Không thể kiểm tra khung giờ này.');
-                              return;
-                            }
-                          }
-                          setSelectedTime(time);
-                        }}
-                        className="flex-1 px-2.5 py-1 rounded-md border border-slate-300 text-xs font-bold text-slate-800 bg-white focus:outline-none focus:ring-1 focus:ring-teal-700 focus:border-teal-700 cursor-pointer"
-                      />
-                      <span className="text-xs font-extrabold text-teal-800 px-2 py-1 bg-teal-50 rounded-md border border-teal-700/20">
-                        {selectedTime}
-                      </span>
-                    </div>
-                  </div>
+                            }}
+                            className="flex-1 px-2 py-1 rounded-md border border-slate-300 text-xs font-bold text-slate-800 bg-white focus:outline-none focus:ring-1 focus:ring-teal-700 focus:border-teal-700 cursor-pointer"
+                          >
+                            {selectableTimeOptions.hours.map((h) => (
+                              <option key={h} value={h}>
+                                {h} giờ
+                              </option>
+                            ))}
+                          </select>
+                          <span className="text-slate-400 font-bold">:</span>
+                          <select
+                            aria-label="Chọn phút khám"
+                            value={activeMinute}
+                            onChange={(e) => {
+                              handleCustomTimeChange(`${activeHour}:${e.target.value}`);
+                            }}
+                            className="flex-1 px-2 py-1 rounded-md border border-slate-300 text-xs font-bold text-slate-800 bg-white focus:outline-none focus:ring-1 focus:ring-teal-700 focus:border-teal-700 cursor-pointer"
+                          >
+                            {minuteOptions.map((m) => (
+                              <option key={m} value={m}>
+                                {m} phút
+                              </option>
+                            ))}
+                          </select>
+                          <span className="text-xs font-extrabold text-teal-800 px-2 py-1 bg-teal-50 rounded-md border border-teal-700/20">
+                            {selectedTime || '--:--'}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
 
@@ -1833,13 +2160,13 @@ function CreateAppointmentModalContent({
                   </h3>
 
                   <div className="space-y-2 mt-2 text-xs">
-                    {/* Dịch vụ */}
+                    {/* Lý do khám */}
                     <div className="flex items-start gap-2">
                       <div className="h-5.5 w-5.5 rounded bg-teal-700 text-white flex items-center justify-center shrink-0 mt-0.5">
                         <Check className="h-3 w-3" />
                       </div>
                       <div className="min-w-0">
-                        <p className="text-[10px] text-slate-400 font-semibold uppercase">Dịch vụ</p>
+                        <p className="text-[10px] text-slate-400 font-semibold uppercase">Lý do khám</p>
                         <p className="font-bold text-slate-800 line-clamp-1">{selectedService?.serviceName}</p>
                         <p className="text-[11px] text-teal-800 font-semibold">{selectedService?.estimatedDuration} phút</p>
                       </div>
@@ -1919,7 +2246,7 @@ function CreateAppointmentModalContent({
                       </div>
                     </div>
                     <span className="text-[10px] font-semibold text-teal-800 bg-teal-50 px-2 py-0.5 rounded border border-teal-200 shrink-0">
-                      {selectedService?.categoryLabel || 'Dịch vụ'}
+                      {selectedService?.categoryLabel || 'Lý do khám'}
                     </span>
                   </div>
 
@@ -2104,7 +2431,7 @@ function CreateAppointmentModalContent({
                     return;
                   }
                   if (!selectedService) {
-                    toast.error('Vui lòng chọn 1 dịch vụ khám!');
+                    toast.error('Vui lòng chọn 1 lý do khám bệnh!');
                     return;
                   }
                 }
@@ -2112,9 +2439,19 @@ function CreateAppointmentModalContent({
                   toast.error('Vui lòng chọn chi nhánh và bác sĩ!');
                   return;
                 }
-                if (step === 3 && (!selectedDate || !selectedTime)) {
-                  toast.error('Vui lòng chọn ngày và giờ hẹn khám!');
-                  return;
+                if (step === 3) {
+                  if (!selectedDate || !selectedTime) {
+                    toast.error('Vui lòng chọn ngày và giờ hẹn khám!');
+                    return;
+                  }
+                  if (isPastTimeSlot(selectedDate, selectedTime, new Date())) {
+                    toast.error('Khung giờ này đã qua so với giờ hiện tại, vui lòng chọn giờ khác!');
+                    return;
+                  }
+                  if (bookedTimes.includes(selectedTime)) {
+                    toast.error('Khung giờ này đã có lịch của bác sĩ, vui lòng chọn giờ khác!');
+                    return;
+                  }
                 }
                 setStep(step + 1);
               }}

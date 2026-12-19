@@ -158,3 +158,97 @@ export function isPastDateYMD(dateStr) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(clean)) return false;
     return clean < getTodayYMD();
 }
+
+/**
+ * Return local current time in HH:mm format.
+ * @param {Date} [now=new Date()]
+ * @returns {string}
+ */
+export function getCurrentTimeHM(now = new Date()) {
+    const h = String(now.getHours()).padStart(2, '0');
+    const m = String(now.getMinutes()).padStart(2, '0');
+    return `${h}:${m}`;
+}
+
+/**
+ * Check whether a YYYY-MM-DD + HH:mm slot is in the past (or <= current time today).
+ * @param {string} dateYMD
+ * @param {string} timeHM
+ * @param {Date} [now=new Date()]
+ * @returns {boolean}
+ */
+export function isPastTimeSlot(dateYMD, timeHM, now = new Date()) {
+    if (!dateYMD || !timeHM) return false;
+    const cleanDate = String(dateYMD).trim().split('T')[0];
+    const todayYMD = formatLocalYMD(now);
+    if (cleanDate < todayYMD) return true;
+    if (cleanDate > todayYMD) return false;
+
+    const match = String(timeHM).trim().match(/^(\d{1,2}):(\d{2})/);
+    if (!match) return false;
+    const slotMinutes = Number(match[1]) * 60 + Number(match[2]);
+    const nowMinutes = now.getHours() * 60 + now.getMinutes();
+    return slotMinutes <= nowMinutes;
+}
+
+/**
+ * Format a YYYY-MM-DD string into short Vietnamese day label (e.g. "Hôm nay, 19/12" or "CN, 20/12").
+ * @param {string} dateYMD
+ * @returns {string}
+ */
+export function formatShortDateVI(dateYMD) {
+    if (!dateYMD) return '';
+    const clean = String(dateYMD).trim().split('T')[0];
+    const parts = clean.split('-');
+    if (parts.length !== 3) return dateYMD;
+    const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+    if (isNaN(d.getTime())) return dateYMD;
+    const ddmm = `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
+    if (clean === getTodayYMD()) return `Hôm nay, ${ddmm}`;
+    const dayNames = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
+    return `${dayNames[d.getDay()]}, ${ddmm}`;
+}
+
+/**
+ * Return valid clinic hours and minutes for a custom time selector,
+ * hiding any hour/minute that has already passed today.
+ * @param {string} dateYMD
+ * @param {Date} [now=new Date()]
+ * @param {number} [minHour=8]
+ * @param {number} [maxHour=20]
+ */
+export function getSelectableTimeOptions(dateYMD, now = new Date(), minHour = 8, maxHour = 20) {
+    const cleanDate = String(dateYMD || '').trim().split('T')[0];
+    const todayYMD = formatLocalYMD(now);
+    if (!cleanDate || cleanDate < todayYMD) {
+        return { hours: [], getMinutesForHour: () => [] };
+    }
+
+    const isToday = cleanDate === todayYMD;
+    const nowHour = now.getHours();
+    const nowMinute = now.getMinutes();
+
+    const getMinutesForHour = (hourStr) => {
+        const h = Number(hourStr);
+        if (Number.isNaN(h) || h < minHour || h > maxHour) return [];
+        if (isToday && h < nowHour) return [];
+
+        const startMin = isToday && h === nowHour ? nowMinute + 1 : 0;
+        const endMin = h === maxHour ? 0 : 59;
+        const minutes = [];
+        for (let m = startMin; m <= endMin; m += 1) {
+            minutes.push(String(m).padStart(2, '0'));
+        }
+        return minutes;
+    };
+
+    const hours = [];
+    for (let h = minHour; h <= maxHour; h += 1) {
+        const hStr = String(h).padStart(2, '0');
+        if (getMinutesForHour(hStr).length > 0) {
+            hours.push(hStr);
+        }
+    }
+
+    return { hours, getMinutesForHour };
+}

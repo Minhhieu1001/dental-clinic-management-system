@@ -108,25 +108,61 @@ export const checkDentistAppointmentSlot = async (dentistId, appointmentDate, ap
   return response.data;
 };
 
-const BOOKABLE_SLOT_TIMES = [
+export const BOOKABLE_SLOT_TIMES = [
   '08:00', '08:30', '09:00', '09:30', '10:00', '10:30', '11:00', '11:30',
   '13:30', '14:00', '14:30', '15:00', '15:30', '16:00', '16:30', '17:00',
   '17:30', '18:00', '18:30', '19:00', '19:30', '20:00',
 ];
 
-export const getDentistBookedTimesByDate = async (dentistId, date, excludeId) => {
-  const slots = await Promise.all(
-    BOOKABLE_SLOT_TIMES.map(async (time) => [
-      time,
-      await checkDentistAppointmentSlot(dentistId, date, time),
-    ])
-  );
+const extractDateYMDFromValue = (val) => {
+  if (!val) return '';
+  if (Array.isArray(val) && val.length >= 3) {
+    return `${val[0]}-${String(val[1]).padStart(2, '0')}-${String(val[2]).padStart(2, '0')}`;
+  }
+  const str = String(val).trim().replace(' ', 'T');
+  const dPart = str.split('T')[0];
+  return /^\d{4}-\d{2}-\d{2}$/.test(dPart) ? dPart : '';
+};
 
-  return slots
-    .filter(([, appointments]) =>
-      appointments.some(({ id }) => !excludeId || String(id) !== String(excludeId))
-    )
-    .map(([time]) => time);
+const extractTimeHMFromValue = (val) => {
+  if (!val) return '';
+  if (Array.isArray(val) && val.length >= 5) {
+    return `${String(val[3]).padStart(2, '0')}:${String(val[4]).padStart(2, '0')}`;
+  }
+  const str = String(val).trim().replace(' ', 'T');
+  const tPart = str.includes('T') ? str.split('T')[1] : str;
+  const match = tPart.match(/^(\d{1,2}):(\d{2})/);
+  if (!match) return '';
+  return `${match[1].padStart(2, '0')}:${match[2]}`;
+};
+
+export const extractBookedTimesForDate = (appointments, date, excludeId) => {
+  if (!Array.isArray(appointments) || !date) return [];
+  const targetDate = String(date).trim().split('T')[0];
+  const booked = new Set();
+
+  appointments.forEach((apt) => {
+    if (!apt) return;
+    if (excludeId && String(apt.id) === String(excludeId)) return;
+    const status = String(apt.status || apt.rawStatus || '').toUpperCase();
+    if (status === 'CANCELLED' || status === 'REJECTED') return;
+
+    const aptDate =
+      extractDateYMDFromValue(apt.appointmentDate) ||
+      extractDateYMDFromValue(apt.appointmentTime);
+    if (aptDate !== targetDate) return;
+
+    const aptTime = extractTimeHMFromValue(apt.appointmentTime);
+    if (aptTime) booked.add(aptTime);
+  });
+
+  return Array.from(booked).sort();
+};
+
+export const getDentistBookedTimesByDate = async (dentistId, date, excludeId) => {
+  if (!dentistId || !date) return [];
+  const appointments = await getDentistAppointments(dentistId);
+  return extractBookedTimesForDate(appointments, date, excludeId);
 };
 
 export const checkInAppointment = async (data) => {
