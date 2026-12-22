@@ -30,6 +30,8 @@ import {
   APPOINTMENT_REASONS,
   REASON_TABS,
   getReasonCategoryLabel,
+  getRecommendedSpecialties,
+  isDentistRecommendedForReason,
 } from '../../constants/appointmentReasons';
 import {
   createAppointment,
@@ -48,6 +50,8 @@ import {
   formatShortDateVI,
   getSelectableTimeOptions,
 } from '../../utils/dateUtils';
+import { getCertificateTypeLabel } from '../../features/dentist/dentistHelpers';
+import { SpecialtyBadge } from '../../features/dentist/DentistBadges';
 
 export const getCategoryLabel = getReasonCategoryLabel;
 
@@ -531,6 +535,7 @@ function CreateAppointmentModalContent({
     );
   });
   const [specialtyFilter, setSpecialtyFilter] = useState('ALL');
+  const recommendedSpecialties = getRecommendedSpecialties(selectedService);
 
   // Step 3: Ngày & Giờ khám
   const [calendarMonth, setCalendarMonth] = useState(initialFormState.calendarMonth);
@@ -676,18 +681,29 @@ function CreateAppointmentModalContent({
           .map((d) => {
             const rawName = d.fullName || d.name || d.user?.fullName || d.user?.username || 'Bác sĩ chuyên khoa';
             const cleanName = cleanDoctorTitle(rawName);
-            const specialty =
-              d.specialization ||
-              d.description ||
-              d.qualification ||
-              (Array.isArray(d.specializations) && d.specializations.length > 0
-                ? d.specializations.map((s) => s.name || s).join(', ')
-                : 'Chuyên khoa Nha khoa tổng quát');
+            const listedSpecialties = Array.isArray(d.specializations)
+              ? d.specializations.map((specialty) => (
+                typeof specialty === 'string'
+                  ? specialty
+                  : specialty?.name || specialty?.specializationName || specialty?.value
+              ))
+              : [];
+            const certificateSpecialties = (Array.isArray(d.certificates) ? d.certificates : [])
+              .filter((certificate) => (certificate.certificateType || certificate.certificate_type) !== 'PRACTICE_LICENSE')
+              .map((certificate) => getCertificateTypeLabel(certificate.certificateType || certificate.certificate_type))
+              .filter((specialty) => specialty && specialty !== 'Khác');
+            const specialtyLabels = [...new Set([
+              d.specialization || d.specialty,
+              ...listedSpecialties,
+              ...certificateSpecialties,
+            ].filter((specialty) => typeof specialty === 'string' && specialty.trim()))];
+            if (specialtyLabels.length === 0) specialtyLabels.push('Nha khoa tổng quát');
             return {
               id: d.id,
               name: cleanName,
               fullName: cleanName,
-              specialization: specialty,
+              specialization: specialtyLabels.join(', '),
+              specialtyLabels,
               rating: 4.9,
               reviewCount: 95,
               experienceYears: d.experienceYears || 10,
@@ -787,8 +803,11 @@ function CreateAppointmentModalContent({
     if (specialtyFilter !== 'ALL') {
       list = list.filter((d) => d.specialization && d.specialization.toLowerCase().includes(specialtyFilter.toLowerCase()));
     }
-    return list;
-  }, [dentists, selectedBranch, specialtyFilter]);
+    return [...list].sort((a, b) =>
+      Number(isDentistRecommendedForReason(b, selectedService)) -
+      Number(isDentistRecommendedForReason(a, selectedService))
+    );
+  }, [dentists, selectedBranch, specialtyFilter, selectedService]);
 
   // Tải lịch hẹn của các bác sĩ thuộc chi nhánh (1 request / bác sĩ, cache trong phiên mở modal)
   useEffect(() => {
@@ -1607,6 +1626,11 @@ function CreateAppointmentModalContent({
                     <p className="text-[10px] text-teal-700 font-medium mt-0.5">
                       Hiển thị {availableDentists.length} bác sĩ thuộc {selectedBranch?.branchName || 'chi nhánh'}
                     </p>
+                    {recommendedSpecialties.length > 0 && (
+                      <p className="text-[10px] text-teal-700 font-medium mt-0.5">
+                        Gợi ý theo lý do khám: <strong>{recommendedSpecialties.join(', ')}</strong>. Bác sĩ phù hợp được ưu tiên hiển thị.
+                      </p>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-1.5">
@@ -1678,8 +1702,6 @@ function CreateAppointmentModalContent({
                     availableDentists.map((doc) => {
                       const isSelected = selectedDentist?.id === doc.id;
                       const avail = getDoctorAvailabilityForDate(doc.id);
-                      const previewSlots = avail.freeSlots.slice(0, 7);
-                      const extraFreeCount = Math.max(0, avail.freeSlots.length - previewSlots.length);
                       return (
                         <div
                           key={doc.id}
@@ -1698,9 +1720,13 @@ function CreateAppointmentModalContent({
                                     <Award size={10} /> {doc.experienceYears || 10}+ năm KN
                                   </span>
                                 </div>
-                                <p className="text-[11px] text-slate-500 font-medium truncate mt-0.5">
-                                  {doc.specialization}
-                                </p>
+                                <SpecialtyBadge labels={doc.specialtyLabels} className="mt-1" />
+                                {isDentistRecommendedForReason(doc, selectedService) && (
+                                  <span className="inline-flex items-center gap-1 mt-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700 border border-amber-200">
+                                    <Sparkles size={12} />
+                                    Gợi ý theo lý do khám
+                                  </span>
+                                )}
                                 <div className="flex items-center gap-1.5 mt-0.5 text-[11px]">
                                   <span className="inline-flex items-center gap-0.5 text-amber-500 font-bold">
                                     <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
@@ -1750,7 +1776,7 @@ function CreateAppointmentModalContent({
                                 >
                                   {avail.freeSlots.length}/{avail.totalFutureSlots} trống
                                 </span>
-                                {previewSlots.map((slot) => (
+                                {avail.freeSlots.map((slot) => (
                                   <span
                                     key={slot}
                                     className="px-1.5 py-0.5 rounded text-[10px] font-bold border bg-white text-teal-800 border-teal-200 select-none"
@@ -1758,11 +1784,6 @@ function CreateAppointmentModalContent({
                                     {slot}
                                   </span>
                                 ))}
-                                {extraFreeCount > 0 && (
-                                  <span className="text-[10px] font-semibold text-slate-500 px-1">
-                                    +{extraFreeCount} giờ khác
-                                  </span>
-                                )}
                               </>
                             )}
                           </div>

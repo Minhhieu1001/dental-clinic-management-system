@@ -92,6 +92,17 @@ function IconTooth({ size = 18, color = '#15803d' }) {
 const money = (val) => (val == null || !Number.isFinite(Number(val)) ? '' : Number(val).toLocaleString('vi-VN') + ' đ');
 const formatDate = (value) => formatDateValue(value, '');
 const formatDateTime = (value) => formatDateTimeValue(value, '');
+const compareTreatmentPlansChronologically = (planA, planB) => {
+    const dateA = Date.parse(planA.startDate || planA.endDate || '');
+    const dateB = Date.parse(planB.startDate || planB.endDate || '');
+    const hasDateA = Number.isFinite(dateA);
+    const hasDateB = Number.isFinite(dateB);
+
+    if (!hasDateA && !hasDateB) return 0;
+    if (!hasDateA) return 1;
+    if (!hasDateB) return -1;
+    return dateA - dateB;
+};
 const paymentLabels = {
     PAID: 'Đã thanh toán',
     PARTIALLY_PAID: 'Thanh toán một phần',
@@ -1217,11 +1228,15 @@ export default function CustomerCareDetail({
                         {activeTab === 1 && (
                             <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
                                 {treatmentPlans.length > 0 ? (
-                                    treatmentPlans.map((plan) => {
+                                    [...treatmentPlans]
+                                        .sort(compareTreatmentPlansChronologically)
+                                        .map((plan, planIndex, orderedPlans) => {
                                         const phases = plan.phases ?? [];
                                         const totalPhases = phases.length;
                                         const completedPhases = phases.filter((p) => p.status === 'COMPLETED').length;
                                         const progressPercent = totalPhases > 0 ? Math.round((completedPhases / totalPhases) * 100) : 0;
+                                        const planStartDate = plan.startDate ? formatDate(plan.startDate) : 'Chưa xác định';
+                                        const planEndDate = plan.endDate ? formatDate(plan.endDate) : 'Chưa xác định';
 
                                         return (
                                             <Paper
@@ -1233,13 +1248,28 @@ export default function CustomerCareDetail({
                                                 <Box sx={{ p: 1.75, bgcolor: '#f0fdf4', borderRadius: '4px', border: '1px solid #bbf7d0', mb: 2 }}>
                                                     <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
                                                         <Box>
+                                                            <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center', mb: 0.5, flexWrap: 'wrap' }}>
+                                                                <Chip
+                                                                    size="small"
+                                                                    label={`Đợt điều trị ${planIndex + 1}`}
+                                                                    sx={{ height: 22, bgcolor: '#dcfce7', color: '#166534', fontWeight: 700, borderRadius: '4px', fontSize: 10 }}
+                                                                />
+                                                                {planIndex === orderedPlans.length - 1 && (
+                                                                    <Chip
+                                                                        size="small"
+                                                                        label="Mới nhất"
+                                                                        sx={{ height: 22, bgcolor: '#eff6ff', color: '#1d4ed8', fontWeight: 700, borderRadius: '4px', fontSize: 10 }}
+                                                                    />
+                                                                )}
+                                                            </Stack>
                                                             <Typography sx={{ fontWeight: 700, fontSize: 14, color: '#166534' }}>
                                                                 {plan.planName ?? ''}
                                                             </Typography>
                                                             <Typography sx={{ fontSize: 12, color: '#15803d', mt: 0.5 }}>
-                                                                Bác sĩ phụ trách: <strong>{plan.dentistName ?? ''}</strong>
-                                                                {plan.startDate && ` · Từ: ${formatDate(plan.startDate)}`}
-                                                                {plan.endDate && ` đến ${formatDate(plan.endDate)}`}
+                                                                Thời gian đợt này: <strong>{planStartDate} – {planEndDate}</strong>
+                                                            </Typography>
+                                                            <Typography sx={{ fontSize: 12, color: '#15803d', mt: 0.25 }}>
+                                                                Bác sĩ phụ trách: <strong>{plan.dentistName ?? 'Chưa phân công'}</strong>
                                                                 {plan.estimatedCost != null && ` · Chi phí dự kiến: ${money(plan.estimatedCost)}`}
                                                             </Typography>
                                                         </Box>
@@ -1326,7 +1356,7 @@ export default function CustomerCareDetail({
 
                                                 {/* Timeline các giai đoạn dạng hàng ngang */}
                                                 <Typography sx={{ fontWeight: 700, fontSize: 13, color: '#1e293b', mb: 1 }}>
-                                                    Lộ trình các giai đoạn điều trị
+                                                    Lộ trình các giai đoạn điều trị (từ trước đến sau, trái sang phải)
                                                 </Typography>
 
                                                 {phases.length > 0 ? (
@@ -1378,8 +1408,8 @@ export default function CustomerCareDetail({
                                                                 const phaseTitle = rawName;
                                                                 const timeText =
                                                                     phase.expectedStartDate || phase.expectedEndDate
-                                                                        ? `${formatDate(phase.expectedStartDate)} - ${formatDate(phase.expectedEndDate)}`
-                                                                        : 'Chưa có ngày';
+                                                                        ? `${phase.expectedStartDate ? formatDate(phase.expectedStartDate) : 'Chưa xác định'} – ${phase.expectedEndDate ? formatDate(phase.expectedEndDate) : 'Chưa xác định'}`
+                                                                        : 'Chưa lên lịch';
 
                                                                 return (
                                                                     <Box
@@ -1429,7 +1459,7 @@ export default function CustomerCareDetail({
                                                                                     ) : isCancelled ? (
                                                                                         <X size={13} />
                                                                                     ) : (
-                                                                                        phase.phaseOrder ?? ''
+                                                                                        pIdx + 1
                                                                                     )}
                                                                                 </Box>
 
@@ -1460,6 +1490,9 @@ export default function CustomerCareDetail({
                                                                             >
                                                                                 {phaseTitle}
                                                                             </Typography>
+                                                                            <Typography sx={{ fontSize: 10.5, fontWeight: 600, color: '#475569' }}>
+                                                                                Bước {pIdx + 1}/{arr.length} · Thực hiện {pIdx === 0 ? 'trước tiên' : `sau bước ${pIdx}`}
+                                                                            </Typography>
 
                                                                             {/* Hàng 3: Thời gian */}
                                                                             <Stack
@@ -1475,8 +1508,8 @@ export default function CustomerCareDetail({
                                                                                 }}
                                                                             >
                                                                                 <Clock size={13} color={statusColor} style={{ flexShrink: 0 }} />
-                                                                                <Typography sx={{ fontSize: 11, fontWeight: 600, color: '#0f172a', whiteSpace: 'normal', wordBreak: 'break-word' }}>
-                                                                                    {timeText}
+                                                                                <Typography sx={{ fontSize: 11, color: '#0f172a', whiteSpace: 'normal', wordBreak: 'break-word' }}>
+                                                                                    <strong>Thời gian dự kiến:</strong> {timeText}
                                                                                 </Typography>
                                                                             </Stack>
                                                                         </Paper>

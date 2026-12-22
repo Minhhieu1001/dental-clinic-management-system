@@ -32,6 +32,8 @@ import {
   APPOINTMENT_REASONS,
   REASON_TABS,
   getReasonCategoryLabel,
+  getRecommendedSpecialties,
+  isDentistRecommendedForReason,
 } from '../../../constants/appointmentReasons';
 import {
   createAppointment,
@@ -55,6 +57,8 @@ import {
   formatShortDateVI,
   getSelectableTimeOptions,
 } from '../../../utils/dateUtils';
+import { getCertificateTypeLabel } from '../../dentist/dentistHelpers';
+import { SpecialtyBadge } from '../../dentist/DentistBadges';
 
 export const getCategoryLabel = getReasonCategoryLabel;
 
@@ -226,6 +230,7 @@ export default function PatientBookingModal({ isOpen, onClose, onSuccess, initia
   const [selectedBranch, setSelectedBranch] = useState(null);
   const [selectedDentist, setSelectedDentist] = useState(null);
   const [specialtyFilter, setSpecialtyFilter] = useState('ALL');
+  const recommendedSpecialties = getRecommendedSpecialties(selectedService);
 
   // Step 3: Date & Time Selection
   const today = useMemo(() => new Date(), []);
@@ -274,17 +279,6 @@ export default function PatientBookingModal({ isOpen, onClose, onSuccess, initia
       onClose();
     }, 250);
   }, [onClose]);
-
-  // Close on Escape key press
-  useEffect(() => {
-    const handleKeyDown = (e) => {
-      if (e.key === 'Escape' && isOpen) {
-        handleSmoothClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, handleSmoothClose]);
 
   // Initialize and load data when modal opens (only once per open)
   useEffect(() => {
@@ -451,12 +445,29 @@ export default function PatientBookingModal({ isOpen, onClose, onSuccess, initia
         dList = dList.map((d) => {
           const rawName = d.fullName || d.name || d.user?.fullName || d.user?.username || 'Bác sĩ chuyên khoa';
           const cleanName = rawName.startsWith('BS.') || rawName.startsWith('ThS.') || rawName.startsWith('TS.') ? rawName : `BS. ${rawName}`;
-          const specialty = d.specialization || d.qualification || d.description || (Array.isArray(d.specializations) && d.specializations.length > 0 ? d.specializations.map((s) => s.name || s).join(', ') : 'Chuyên khoa Nha khoa tổng quát');
+          const listedSpecialties = Array.isArray(d.specializations)
+            ? d.specializations.map((specialty) => (
+              typeof specialty === 'string'
+                ? specialty
+                : specialty?.name || specialty?.specializationName || specialty?.value
+            ))
+            : [];
+          const certificateSpecialties = (Array.isArray(d.certificates) ? d.certificates : [])
+            .filter((certificate) => (certificate.certificateType || certificate.certificate_type) !== 'PRACTICE_LICENSE')
+            .map((certificate) => getCertificateTypeLabel(certificate.certificateType || certificate.certificate_type))
+            .filter((specialty) => specialty && specialty !== 'Khác');
+          const specialtyLabels = [...new Set([
+            d.specialization || d.specialty,
+            ...listedSpecialties,
+            ...certificateSpecialties,
+          ].filter((specialty) => typeof specialty === 'string' && specialty.trim()))];
+          if (specialtyLabels.length === 0) specialtyLabels.push('Nha khoa tổng quát');
           return {
             id: d.id,
             name: cleanName,
             fullName: cleanName,
-            specialization: specialty,
+            specialization: specialtyLabels.join(', '),
+            specialtyLabels,
             rating: 4.8 + Math.round(Math.random() * 2) / 10,
             reviewCount: 50 + Math.floor(Math.random() * 100),
             avatar: d.avatar || d.user?.avatar || 'https://images.unsplash.com/photo-1622253692010-333f2da6031d?auto=format&fit=crop&w=300&q=80',
@@ -595,8 +606,11 @@ export default function PatientBookingModal({ isOpen, onClose, onSuccess, initia
     if (specialtyFilter !== 'ALL') {
       list = list.filter((d) => d.specialization && d.specialization.toLowerCase().includes(specialtyFilter.toLowerCase()));
     }
-    return list;
-  }, [dentists, selectedBranch, specialtyFilter]);
+    return [...list].sort((a, b) =>
+      Number(isDentistRecommendedForReason(b, selectedService)) -
+      Number(isDentistRecommendedForReason(a, selectedService))
+    );
+  }, [dentists, selectedBranch, specialtyFilter, selectedService]);
 
   // Ensure a dentist is selected when branch changes
   useEffect(() => {
@@ -930,11 +944,10 @@ export default function PatientBookingModal({ isOpen, onClose, onSuccess, initia
       className={`fixed inset-0 z-50 flex items-center justify-center transition-all duration-300 ease-out ${isMaximized ? 'p-0' : 'p-0 sm:p-5 backdrop-blur-xs'
         } ${active ? 'bg-slate-900/50 opacity-100' : 'bg-slate-900/0 opacity-0 pointer-events-none'
         }`}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) handleSmoothClose();
-      }}
     >
       <div
+        role="dialog"
+        aria-modal="true"
         className={`relative w-full bg-white overflow-hidden flex flex-col font-sans transition-all duration-300 ease-out transform ${isMaximized
           ? 'h-full w-full max-w-none max-h-none rounded-none border-0 shadow-none'
           : 'h-full sm:h-auto sm:max-h-[90vh] sm:max-w-4xl rounded-none sm:rounded-lg shadow-xl border-0 sm:border sm:border-slate-200/90'
@@ -1334,6 +1347,11 @@ export default function PatientBookingModal({ isOpen, onClose, onSuccess, initia
                     <option value="Niềng">Niềng răng</option>
                   </select>
                 </div>
+                {recommendedSpecialties.length > 0 && (
+                  <p className="text-[11px] text-teal-700 font-medium">
+                    Gợi ý theo lý do khám: <strong>{recommendedSpecialties.join(', ')}</strong>. Bác sĩ phù hợp được ưu tiên hiển thị.
+                  </p>
+                )}
 
                 {/* Quick date selector to view each doctor's free slots */}
                 <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200">
@@ -1387,8 +1405,6 @@ export default function PatientBookingModal({ isOpen, onClose, onSuccess, initia
                     availableDentists.map((doc) => {
                       const isSelected = selectedDentist?.id === doc.id;
                       const avail = getDoctorAvailabilityForDate(doc.id);
-                      const previewSlots = avail.freeSlots.slice(0, 7);
-                      const extraFreeCount = Math.max(0, avail.freeSlots.length - previewSlots.length);
                       return (
                         <div
                           key={doc.id}
@@ -1402,9 +1418,13 @@ export default function PatientBookingModal({ isOpen, onClose, onSuccess, initia
                               <DoctorAvatar src={doc.avatar} name={doc.name} className="h-10 w-10" />
                               <div className="min-w-0">
                                 <h4 className="text-xs font-bold text-slate-800 truncate">{doc.name}</h4>
-                                <p className="text-[11px] text-slate-500 font-medium truncate mt-0.5">
-                                  {doc.specialization}
-                                </p>
+                                <SpecialtyBadge labels={doc.specialtyLabels} className="mt-1" />
+                                {isDentistRecommendedForReason(doc, selectedService) && (
+                                  <span className="inline-flex items-center gap-1 mt-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700 border border-amber-200">
+                                    <Sparkles className="h-3 w-3" />
+                                    Gợi ý theo lý do khám
+                                  </span>
+                                )}
                                 <div className="flex items-center gap-1.5 mt-0.5 text-[11px]">
                                   <span className="inline-flex items-center gap-0.5 text-amber-500 font-bold">
                                     <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
@@ -1454,7 +1474,7 @@ export default function PatientBookingModal({ isOpen, onClose, onSuccess, initia
                                 >
                                   {avail.freeSlots.length}/{avail.totalFutureSlots} trống
                                 </span>
-                                {previewSlots.map((slot) => (
+                                {avail.freeSlots.map((slot) => (
                                   <span
                                     key={slot}
                                     className="px-1.5 py-0.5 rounded text-[10px] font-bold border bg-white text-[#009766] border-emerald-200 select-none"
@@ -1462,11 +1482,6 @@ export default function PatientBookingModal({ isOpen, onClose, onSuccess, initia
                                     {slot}
                                   </span>
                                 ))}
-                                {extraFreeCount > 0 && (
-                                  <span className="text-[10px] font-semibold text-slate-500 px-1">
-                                    +{extraFreeCount} giờ khác
-                                  </span>
-                                )}
                               </>
                             )}
                           </div>
@@ -2237,13 +2252,7 @@ export default function PatientBookingModal({ isOpen, onClose, onSuccess, initia
               Quay lại
             </button>
           ) : (
-            <button
-              type="button"
-              onClick={handleSmoothClose}
-              className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-md border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
-            >
-              Hủy / Đóng
-            </button>
+            <div aria-hidden="true" />
           )}
 
           {step < 4 ? (

@@ -209,3 +209,82 @@ export const APPOINTMENT_REASONS = [
     estimatedDuration: 30,
   },
 ];
+
+const REASON_SPECIALTY_RECOMMENDATIONS = {
+  'r-dau-01': ['Nha khoa tổng quát'],
+  'r-dau-02': ['Nha khoa tổng quát'],
+  'r-dau-03': ['Nha khoa tổng quát', 'Nha chu'],
+  'r-dau-04': ['Nha khoa tổng quát'],
+  'r-dau-05': ['Nha khoa tổng quát'],
+  'r-sau-01': ['Nha khoa tổng quát'],
+  'r-sau-02': ['Nha chu'],
+  'r-sau-03': ['Nha chu'],
+  'r-sau-04': ['Nha chu', 'Nha khoa tổng quát'],
+  'r-sau-05': ['Nha chu'],
+  'r-khon-01': ['Nhổ răng', 'Nha khoa tổng quát'],
+  'r-khon-02': ['Nhổ răng', 'Nha khoa tổng quát'],
+  'r-khon-03': ['Nha khoa tổng quát'],
+  'r-khon-04': ['Nha khoa tổng quát'],
+  'r-khon-05': ['Thẩm mỹ nha khoa', 'Nha khoa tổng quát'],
+  'r-dk-01': ['Nha khoa tổng quát'],
+  'r-dk-02': ['Thẩm mỹ nha khoa'],
+  'r-dk-03': ['Chỉnh nha'],
+  'r-dk-04': ['Implant'],
+  'r-dk-05': ['Nha khoa tổng quát'],
+  'r-tk-01': ['Nha khoa tổng quát'],
+  'r-tk-02': ['Chỉnh nha'],
+  'r-tk-03': ['Chỉnh nha'],
+  'r-tk-04': ['Thẩm mỹ nha khoa', 'Nha khoa tổng quát'],
+};
+
+const SPECIALTY_MATCH_TERMS = {
+  Implant: ['implant'],
+  'Thẩm mỹ nha khoa': ['thẩm mỹ', 'răng sứ'],
+  'Chỉnh nha': ['chỉnh nha', 'niềng'],
+  'Nha chu': ['nha chu', 'periodont'],
+  'Nhổ răng': ['nhổ răng', 'răng khôn'],
+  'Nha khoa tổng quát': ['tổng quát', 'nha khoa tổng quát'],
+};
+
+const CATEGORY_SPECIALTY_RECOMMENDATIONS = {
+  DAU_NHUC: ['Nha khoa tổng quát'],
+  SAU_RANG_NUOU: ['Nha khoa tổng quát', 'Nha chu'],
+  RANG_KHON_CHAN_THUONG: ['Nhổ răng', 'Nha khoa tổng quát'],
+  DINH_KY_THAM_MY: ['Nha khoa tổng quát'],
+  TAI_KHAM: ['Nha khoa tổng quát'],
+};
+
+export const getRecommendedSpecialties = (reason) => {
+  if (!reason) return [];
+
+  const reasonId = reason.id || reason.serviceCode;
+  if (reasonId && REASON_SPECIALTY_RECOMMENDATIONS[reasonId]) {
+    return REASON_SPECIALTY_RECOMMENDATIONS[reasonId];
+  }
+
+  const reasonText = `${reason.serviceName || reason.reasonName || ''} ${reason.description || ''}`.toLowerCase();
+  if (/niềng|chỉnh nha|mắc cài|dây cung/.test(reasonText)) return ['Chỉnh nha'];
+  if (/implant|mất răng|cấy ghép/.test(reasonText)) return ['Implant'];
+  if (/răng sứ|thẩm mỹ|ố vàng|xỉn màu/.test(reasonText)) return ['Thẩm mỹ nha khoa'];
+  if (/trám răng|miếng trám|hàn răng/.test(reasonText)) return ['Nha khoa tổng quát'];
+  if (/răng khôn|đau răng|nhổ răng/.test(reasonText)) return ['Nhổ răng', 'Nha khoa tổng quát'];
+  if (/nướu|nha chu|cao răng|chảy máu chân răng/.test(reasonText)) return ['Nha chu'];
+
+  return CATEGORY_SPECIALTY_RECOMMENDATIONS[reason.category] || [];
+};
+
+export const isDentistRecommendedForReason = (dentist, reason) => {
+  const specialties = getRecommendedSpecialties(reason);
+  const dentistSpecialties = [
+    ...(Array.isArray(dentist?.specialtyLabels) ? dentist.specialtyLabels : []),
+    dentist?.specialization,
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
+
+  return specialties.some((specialty) =>
+    (SPECIALTY_MATCH_TERMS[specialty] || [specialty.toLowerCase()])
+      .some((term) => dentistSpecialties.includes(term))
+  );
+};
